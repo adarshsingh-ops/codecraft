@@ -1057,7 +1057,7 @@
      * Produces exact same character layout as the underlying textarea.
      */
     function highlightCpp(code) {
-      const tokenRegex = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|^\s*#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:if|else|for|while|do|return|break|continue|switch|case|default|using|namespace|std|true|false|NULL|nullptr|sizeof|struct|union|enum|typedef|static|extern|goto|endl|cout|cin|printf|scanf)\b|\b(?:int|float|double|char|bool|void|long|short|unsigned|signed|string|const|vector|auto|size_t|FILE)\b|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]\w*(?=\s*\())/gm;
+      const tokenRegex = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|^\s*#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:if|else|for|while|do|return|break|continue|switch|case|default|using|namespace|std|true|false|NULL|nullptr|sizeof|struct|union|enum|typedef|static|extern|goto|endl|cout|cin|printf|scanf)\b|\b(?:int|float|double|char|bool|void|long|short|unsigned|signed|string|const|vector|auto|size_t|FILE|time_t|clock_t)\b|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]\w*(?=\s*\())/gm;
       let result = '';
       let lastIndex = 0;
       let match;
@@ -1072,7 +1072,7 @@
         else if (tok.trimStart().startsWith('#')) cls = 'tok-preproc';
         else if (tok.startsWith('"') || tok.startsWith("'")) cls = 'tok-string';
         else if (/^\d/.test(tok)) cls = 'tok-number';
-        else if (/^(int|float|double|char|bool|void|long|short|unsigned|signed|string|const|vector|auto|size_t|FILE)$/.test(tok)) cls = 'tok-type';
+        else if (/^(int|float|double|char|bool|void|long|short|unsigned|signed|string|const|vector|auto|size_t|FILE|time_t|clock_t)$/.test(tok)) cls = 'tok-type';
         else if (/^(if|else|for|while|do|return|break|continue|switch|case|default|using|namespace|std|true|false|NULL|nullptr|sizeof|struct|union|enum|typedef|static|extern|goto|endl|cout|cin|printf|scanf)$/.test(tok)) cls = 'tok-keyword';
         else cls = 'tok-func';
 
@@ -1529,7 +1529,7 @@
     const BUILTIN_TEMPLATE_FUNCS = new Set(['make_unique', 'make_shared']);
     const TYPE_KEYWORDS = new Set([
       'int', 'float', 'double', 'char', 'bool', 'string', 'void',
-      'long', 'short', 'unsigned', 'signed', 'auto', 'size_t', 'FILE',
+      'long', 'short', 'unsigned', 'signed', 'auto', 'size_t', 'FILE', 'time_t', 'clock_t',
       'vector', 'pair', 'stack', 'queue', 'priority_queue', 'deque',
       'set', 'unordered_set', 'map', 'unordered_map',
       ...FSTREAM_TYPES, ...STD_EXCEPTION_TYPES, ...SMART_PTR_TYPES
@@ -1575,7 +1575,9 @@
         ['INT_MAX', { params: null, body: '2147483647' }],
         ['INT_MIN', { params: null, body: '(-2147483648)' }],
         ['LONG_MAX', { params: null, body: '2147483647' }],
-        ['M_PI', { params: null, body: '3.141592653589793' }]
+        ['M_PI', { params: null, body: '3.141592653589793' }],
+        ['CLOCKS_PER_SEC', { params: null, body: '1000' }],
+        ['RAND_MAX', { params: null, body: '32767' }]
       ]);
 
       function expandLine(line) {
@@ -1833,7 +1835,7 @@
 
     function parse(tokens) {
       let pos = 0;
-      const structNames = new Set();
+      const structNames = new Set(['tm']);
       const unionNames = new Set();
       const enumNames = new Set();
       const typedefs = new Map(); // alias -> typeSpec
@@ -2028,6 +2030,8 @@
           base = 'int';
         } else if (base === 'size_t') {
           base = 'int';
+        } else if (base === 'time_t' || base === 'clock_t') {
+          base = 'long';
         }
 
         if (base === 'vector' || base === 'stack' || base === 'queue' || base === 'deque' || base === 'set' || base === 'unordered_set') {
@@ -3539,6 +3543,31 @@
         rootNs.children.set('std', stdNs);
       }
       const structs = { ...(ast.structs || {}) };
+      if (!structs['tm']) {
+        structs['tm'] = {
+          type: 'StructDecl',
+          name: 'tm',
+          isClass: false,
+          fields: [
+            { name: 'tm_sec', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' },
+            { name: 'tm_min', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' },
+            { name: 'tm_hour', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' },
+            { name: 'tm_mday', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' },
+            { name: 'tm_mon', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' },
+            { name: 'tm_year', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' },
+            { name: 'tm_wday', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' },
+            { name: 'tm_yday', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' },
+            { name: 'tm_isdst', type: 'int', typeSpec: { base: 'int', display: 'int' }, isArray: false, isPtr: false, access: 'public' }
+          ],
+          methods: [],
+          constructors: [],
+          destructors: [],
+          staticFields: [],
+          baseClasses: []
+        };
+      }
+      const programStartTimeMs = Date.now();
+      let rngState = 1;
       const templateFunctions = { ...(ast.templateFunctions || {}) };
       const templateFuncSpecs = {};
       const templateStructs = { ...(ast.templateStructs || {}) };
@@ -4616,7 +4645,9 @@
         'strlen', 'strcmp', 'strcpy', 'strncpy', 'strcat',
         'to_string', 'stoi', 'stod', 'stof',
         'malloc', 'calloc', 'realloc', 'free', 'memset', 'memcpy', 'memmove', 'memcmp',
-        'fopen', 'fputs', 'fprintf', 'fgets', 'fclose'
+        'fopen', 'fputs', 'fprintf', 'fgets', 'fclose',
+        'time', 'clock', 'difftime', 'localtime', 'gmtime', 'mktime', 'ctime', 'asctime', 'strftime',
+        'srand', 'rand'
       ]);
 
       class ReturnSignal { constructor(value) { this.value = value; } }
@@ -5132,11 +5163,21 @@
           const args = await evalExprList(argNodes);
           const fmt = String(args[0] ?? '');
           let argIdx = 1;
-          const formatted = fmt.replace(/%(?:\.(\d+))?([difcsu]|lld|ld|zu)/g, (_, prec, spec) => {
+          const formatted = fmt.replace(/%(-)?(0)?(\d+)?(?:\.(\d+))?([difcsuxX]|lld|ld|zu)/g, (_, leftAlign, zeroPad, widthStr, prec, spec) => {
             const v = args[argIdx++];
-            if (spec === 'd' || spec === 'i' || spec === 'u' || spec === 'ld' || spec === 'lld' || spec === 'zu') return String(Math.trunc(Number(v) || 0));
-            if (spec === 'f') return Number(v || 0).toFixed(prec !== undefined ? parseInt(prec, 10) : 6);
-            return String(v ?? '');
+            let out;
+            if (spec === 'd' || spec === 'i' || spec === 'u' || spec === 'ld' || spec === 'lld' || spec === 'zu') out = String(Math.trunc(Number(v) || 0));
+            else if (spec === 'x') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16);
+            else if (spec === 'X') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16).toUpperCase();
+            else if (spec === 'f') out = Number(v || 0).toFixed(prec !== undefined ? parseInt(prec, 10) : 6);
+            else out = String(v ?? '');
+            const width = widthStr ? parseInt(widthStr, 10) : 0;
+            if (width > out.length) {
+              if (leftAlign) out = out.padEnd(width, ' ');
+              else if (zeroPad && out.startsWith('-')) out = '-' + out.slice(1).padStart(width - 1, '0');
+              else out = out.padStart(width, zeroPad ? '0' : ' ');
+            }
+            return out;
           });
           emitOutput(formatted);
           return formatted.length;
@@ -5146,11 +5187,21 @@
           const fp = args[0];
           const fmt = String(args[1] ?? '');
           let argIdx = 2;
-          const formatted = fmt.replace(/%(?:\.(\d+))?([difcsu]|lld|ld|zu)/g, (_, prec, spec) => {
+          const formatted = fmt.replace(/%(-)?(0)?(\d+)?(?:\.(\d+))?([difcsuxX]|lld|ld|zu)/g, (_, leftAlign, zeroPad, widthStr, prec, spec) => {
             const v = args[argIdx++];
-            if (spec === 'd' || spec === 'i' || spec === 'u' || spec === 'ld' || spec === 'lld' || spec === 'zu') return String(Math.trunc(Number(v) || 0));
-            if (spec === 'f') return Number(v || 0).toFixed(prec !== undefined ? parseInt(prec, 10) : 6);
-            return String(v ?? '');
+            let out;
+            if (spec === 'd' || spec === 'i' || spec === 'u' || spec === 'ld' || spec === 'lld' || spec === 'zu') out = String(Math.trunc(Number(v) || 0));
+            else if (spec === 'x') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16);
+            else if (spec === 'X') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16).toUpperCase();
+            else if (spec === 'f') out = Number(v || 0).toFixed(prec !== undefined ? parseInt(prec, 10) : 6);
+            else out = String(v ?? '');
+            const width = widthStr ? parseInt(widthStr, 10) : 0;
+            if (width > out.length) {
+              if (leftAlign) out = out.padEnd(width, ' ');
+              else if (zeroPad && out.startsWith('-')) out = '-' + out.slice(1).padStart(width - 1, '0');
+              else out = out.padStart(width, zeroPad ? '0' : ' ');
+            }
+            return out;
           });
           if (fp && fp.__file && !fp.closed) {
             virtualFS.set(fp.name, (virtualFS.get(fp.name) || '') + formatted);
@@ -5700,6 +5751,182 @@
             rawPtr = { __ptr: true, isHeap: true, target: [initVal], offset: 0, elemType: rBase, label: `new ${rBase}` };
           }
           return makeOwningSmartPtr(kind, ts, rawPtr);
+        }
+
+        if (fnName === 'time' || fnName === 'clock' || fnName === 'difftime' || fnName === 'localtime' || fnName === 'gmtime' || fnName === 'mktime' || fnName === 'ctime' || fnName === 'asctime' || fnName === 'strftime' || fnName === 'srand' || fnName === 'rand') {
+          const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+          const DAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+          const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+          const pad2 = (n) => String(Math.trunc(n)).padStart(2, '0');
+          const readTimeSec = (v) => {
+            if (v && v.__ptr) {
+              const raw = v.entryRef ? v.entryRef.value : v.target[v.offset];
+              return Number(raw) || 0;
+            }
+            return Number(v) || 0;
+          };
+          const unwrapTm = (v) => {
+            if (v && v.__ptr) return v.target[v.offset];
+            return v;
+          };
+          const dateToTm = (d, useUTC) => {
+            const year = useUTC ? d.getUTCFullYear() : d.getFullYear();
+            const mon = useUTC ? d.getUTCMonth() : d.getMonth();
+            const mday = useUTC ? d.getUTCDate() : d.getDate();
+            const hour = useUTC ? d.getUTCHours() : d.getHours();
+            const min = useUTC ? d.getUTCMinutes() : d.getMinutes();
+            const sec = useUTC ? d.getUTCSeconds() : d.getSeconds();
+            const wday = useUTC ? d.getUTCDay() : d.getDay();
+            const startOfYear = useUTC ? Date.UTC(year, 0, 1) : new Date(year, 0, 1).getTime();
+            const curDay = useUTC ? Date.UTC(year, mon, mday) : new Date(year, mon, mday).getTime();
+            const yday = Math.floor((curDay - startOfYear) / 86400000);
+            let isdst = 0;
+            if (!useUTC) {
+              const jan = new Date(year, 0, 1).getTimezoneOffset();
+              const jul = new Date(year, 6, 1).getTimezoneOffset();
+              isdst = d.getTimezoneOffset() < Math.max(jan, jul) ? 1 : 0;
+            }
+            return {
+              __struct: 'tm',
+              tm_sec: sec,
+              tm_min: min,
+              tm_hour: hour,
+              tm_mday: mday,
+              tm_mon: mon,
+              tm_year: year - 1900,
+              tm_wday: wday,
+              tm_yday: yday,
+              tm_isdst: isdst
+            };
+          };
+          const formatAsc = (tmObj) => {
+            if (!tmObj) return '';
+            const wday = DAYS_SHORT[((tmObj.tm_wday || 0) % 7 + 7) % 7];
+            const mon = MONTHS_SHORT[((tmObj.tm_mon || 0) % 12 + 12) % 12];
+            const day = String(Math.trunc(tmObj.tm_mday || 1)).padStart(2, ' ');
+            return `${wday} ${mon} ${day} ${pad2(tmObj.tm_hour || 0)}:${pad2(tmObj.tm_min || 0)}:${pad2(tmObj.tm_sec || 0)} ${1900 + Math.trunc(tmObj.tm_year || 0)}\n`;
+          };
+          const formatStrf = (fmt, tmObj) => {
+            if (!tmObj) return '';
+            const year = 1900 + Math.trunc(tmObj.tm_year || 0);
+            const mon = ((Math.trunc(tmObj.tm_mon || 0) % 12) + 12) % 12;
+            const mday = Math.trunc(tmObj.tm_mday || 1);
+            const hour = Math.trunc(tmObj.tm_hour || 0);
+            const min = Math.trunc(tmObj.tm_min || 0);
+            const sec = Math.trunc(tmObj.tm_sec || 0);
+            const wday = ((Math.trunc(tmObj.tm_wday || 0) % 7) + 7) % 7;
+            const yday = Math.trunc(tmObj.tm_yday || 0);
+            const h12 = (hour % 12) === 0 ? 12 : (hour % 12);
+            const ampm = hour >= 12 ? 'PM' : 'AM';
+            let out = '';
+            for (let i = 0; i < fmt.length; i++) {
+              if (fmt[i] !== '%' || i + 1 >= fmt.length) { out += fmt[i]; continue; }
+              const spec = fmt[++i];
+              switch (spec) {
+                case 'Y': out += String(year).padStart(4, '0'); break;
+                case 'y': out += pad2(year % 100); break;
+                case 'm': out += pad2(mon + 1); break;
+                case 'd': out += pad2(mday); break;
+                case 'e': out += String(mday).padStart(2, ' '); break;
+                case 'H': out += pad2(hour); break;
+                case 'I': out += pad2(h12); break;
+                case 'M': out += pad2(min); break;
+                case 'S': out += pad2(sec); break;
+                case 'p': out += ampm; break;
+                case 'A': out += DAYS_FULL[wday]; break;
+                case 'a': out += DAYS_SHORT[wday]; break;
+                case 'B': out += MONTHS_FULL[mon]; break;
+                case 'b': case 'h': out += MONTHS_SHORT[mon]; break;
+                case 'F': out += `${String(year).padStart(4, '0')}-${pad2(mon + 1)}-${pad2(mday)}`; break;
+                case 'T': out += `${pad2(hour)}:${pad2(min)}:${pad2(sec)}`; break;
+                case 'R': out += `${pad2(hour)}:${pad2(min)}`; break;
+                case 'r': out += `${pad2(h12)}:${pad2(min)}:${pad2(sec)} ${ampm}`; break;
+                case 'x': out += `${pad2(mon + 1)}/${pad2(mday)}/${pad2(year % 100)}`; break;
+                case 'X': out += `${pad2(hour)}:${pad2(min)}:${pad2(sec)}`; break;
+                case 'c': out += formatAsc(tmObj).trimEnd(); break;
+                case 'w': out += String(wday); break;
+                case 'u': out += String(wday === 0 ? 7 : wday); break;
+                case 'j': out += String(yday + 1).padStart(3, '0'); break;
+                case 'n': out += '\n'; break;
+                case 't': out += '\t'; break;
+                case '%': out += '%'; break;
+                default: out += '%' + spec; break;
+              }
+            }
+            return out;
+          };
+
+          if (fnName === 'time') {
+            const nowSec = Math.floor(Date.now() / 1000);
+            if (argNodes.length > 0) {
+              const ptrArg = await evalExpr(argNodes[0]);
+              if (ptrArg && ptrArg.__ptr) {
+                ptrArg.target[ptrArg.offset] = nowSec;
+                if (ptrArg.entryRef) ptrArg.entryRef.value = nowSec;
+              }
+            }
+            return nowSec;
+          }
+          if (fnName === 'clock') {
+            return Math.trunc(Date.now() - programStartTimeMs);
+          }
+          if (fnName === 'difftime') {
+            const tEnd = Number(await evalExpr(argNodes[0])) || 0;
+            const tStart = Number(await evalExpr(argNodes[1])) || 0;
+            return tEnd - tStart;
+          }
+          if (fnName === 'localtime' || fnName === 'gmtime') {
+            const sec = readTimeSec(await evalExpr(argNodes[0]));
+            const tmObj = dateToTm(new Date(sec * 1000), fnName === 'gmtime');
+            return { __ptr: true, target: [tmObj], offset: 0, elemType: 'tm', label: fnName };
+          }
+          if (fnName === 'mktime') {
+            const tmObj = unwrapTm(await evalExpr(argNodes[0]));
+            if (!tmObj) return -1;
+            const d = new Date(
+              1900 + Math.trunc(tmObj.tm_year || 0),
+              Math.trunc(tmObj.tm_mon || 0),
+              Math.trunc(tmObj.tm_mday || 1),
+              Math.trunc(tmObj.tm_hour || 0),
+              Math.trunc(tmObj.tm_min || 0),
+              Math.trunc(tmObj.tm_sec || 0)
+            );
+            const norm = dateToTm(d, false);
+            Object.assign(tmObj, norm);
+            return Math.floor(d.getTime() / 1000);
+          }
+          if (fnName === 'ctime') {
+            const sec = readTimeSec(await evalExpr(argNodes[0]));
+            return formatAsc(dateToTm(new Date(sec * 1000), false));
+          }
+          if (fnName === 'asctime') {
+            const tmObj = unwrapTm(await evalExpr(argNodes[0]));
+            return formatAsc(tmObj);
+          }
+          if (fnName === 'strftime') {
+            const maxSize = Math.trunc(Number(await evalExpr(argNodes[1])) || 0);
+            const fmt = String(await evalExpr(argNodes[2]) ?? '');
+            const tmObj = unwrapTm(await evalExpr(argNodes[3]));
+            const formatted = formatStrf(fmt, tmObj);
+            if (maxSize <= 0 || formatted.length >= maxSize) {
+              const lv = await resolveLValue(argNodes[0]);
+              lv.set('');
+              return 0;
+            }
+            const lv = await resolveLValue(argNodes[0]);
+            lv.set(formatted);
+            return formatted.length;
+          }
+          if (fnName === 'srand') {
+            const seed = argNodes.length > 0 ? Number(await evalExpr(argNodes[0])) : 1;
+            rngState = (seed >>> 0) || 1;
+            return 0;
+          }
+          if (fnName === 'rand') {
+            rngState = (Math.imul(rngState, 1103515245) + 12345) & 0x7fffffff;
+            return (rngState >> 16) & 0x7fff;
+          }
         }
 
         const args = await evalExprList(argNodes);

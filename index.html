@@ -7504,10 +7504,22 @@
                 lastChanged = { frameIdx: callStack.length - 1, name: d.name };
               } else if (d.isArray) {
                 const dimExprs = d.dimExprs || [d.sizeExpr];
-                // C char buffer string: char buffer[20]; or char s[20] = "hello";
+                // C char buffer string: char buffer[20]; char s[20] = "hello"; or char s[10] = {'a','b','c'};
                 if (stmt.varType === 'char' && dimExprs.length === 1) {
-                  const sz = dimExprs[0] ? Math.max(0, Math.trunc(await evalExpr(dimExprs[0]))) : 32;
-                  const strVal = d.initExpr ? String(await evalExpr(d.initExpr)) : '';
+                  let strVal = '';
+                  if (d.initExpr) {
+                    strVal = String(await evalExpr(d.initExpr));
+                  } else if (d.initList && Array.isArray(d.initList)) {
+                    const chars = [];
+                    for (const item of d.initList) {
+                      const ch = coerceValue('char', await evalExpr(item));
+                      if (ch === '\0' || ch === '') break;
+                      chars.push(ch);
+                    }
+                    strVal = chars.join('');
+                  }
+                  const inferredSz = d.initList ? Math.max(d.initList.length, strVal.length + 1) : (d.initExpr ? strVal.length + 1 : 32);
+                  const sz = dimExprs[0] ? Math.max(0, Math.trunc(await evalExpr(dimExprs[0]))) : inferredSz;
                   scope.set(d.name, { type: `char[${sz}]`, elemType: 'char', value: strVal, isArray: false, charBufSize: sz });
                   parts.push(`<span class="exp-chip">char ${d.name}[${sz}]</span> = <span class="exp-chip">${formatVal(strVal)}</span>`);
                   lastChanged = { frameIdx: callStack.length - 1, name: d.name };
@@ -7979,9 +7991,15 @@
       const stripAnsi = (str) => String(str || '').replace(/\x1B\[[0-9;]*m/g, '');
       const compErrs = (data.buildResult?.stderr || data.stderr || []).map(x => stripAnsi(x.text)).join('\n').trim();
       const buildCode = data.buildResult ? data.buildResult.code : data.code;
-      const execRes = data.execResult || {};
-      const stdout = (execRes.stdout || []).map(x => stripAnsi(x.text)).join('\n');
-      const stderr = (execRes.stderr || []).map(x => stripAnsi(x.text)).join('\n');
+      const execRes = data.execResult || (data.didExecute ? data : {});
+      const rawStdout = (data.execResult && Array.isArray(data.execResult.stdout))
+        ? data.execResult.stdout
+        : (Array.isArray(data.stdout) ? data.stdout : []);
+      const rawStderr = (data.execResult && Array.isArray(data.execResult.stderr))
+        ? data.execResult.stderr
+        : (data.didExecute && Array.isArray(data.stderr) ? data.stderr : []);
+      const stdout = rawStdout.map(x => stripAnsi(x.text)).join('\n');
+      const stderr = rawStderr.map(x => stripAnsi(x.text)).join('\n');
       return {
         engine: `${compName} ${std} ${cfg.optimization}`,
         compiled: buildCode === 0,

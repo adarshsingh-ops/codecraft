@@ -5122,12 +5122,19 @@
             }
             const lastIdx = idxs[idxs.length - 1];
             if (typeof container === 'string') {
-              if (lastIdx < 0 || lastIdx >= container.length) throw new InterpreterError(`String index ${lastIdx} out of bounds`, node.line);
+              const maxLen = entry.charBufSize ? Math.max(entry.charBufSize, container.length) : container.length;
+              if (lastIdx < 0 || lastIdx >= maxLen) throw new InterpreterError(`String index ${lastIdx} out of bounds (size ${maxLen})`, node.line);
               return {
-                get: () => container[lastIdx],
+                get: () => (lastIdx < container.length ? container[lastIdx] : '\0'),
                 set: (v) => {
-                  const ch = String(v)[0] || '\0';
-                  entry.value = entry.value.slice(0, lastIdx) + ch + entry.value.slice(lastIdx + 1);
+                  const ch = typeof v === 'number' ? String.fromCharCode(v) : (String(v)[0] || '\0');
+                  if (entry.charBufSize && ch === '\0') {
+                    if (lastIdx < entry.value.length) entry.value = entry.value.slice(0, lastIdx);
+                  } else if (lastIdx < entry.value.length) {
+                    entry.value = entry.value.slice(0, lastIdx) + ch + entry.value.slice(lastIdx + 1);
+                  } else {
+                    entry.value = entry.value.padEnd(lastIdx, '\0') + ch;
+                  }
                   lastMutatedVar = { frameIdx, name: arrName };
                 },
                 name: arrName,
@@ -6284,9 +6291,21 @@
               return obj.target[tIdx];
             }
             if (Array.isArray(obj) || typeof obj === 'string') {
-              if (idx < 0 || idx >= obj.length) {
-                throw new InterpreterError(`Index ${idx} out of bounds (size ${obj.length})`, node.line);
+              let maxLen = obj.length;
+              let isCharBuf = false;
+              if (typeof obj === 'string' && node.object.type === 'Identifier') {
+                try {
+                  const { entry } = lookupVar(node.object.name, node.line);
+                  if (entry && entry.charBufSize) {
+                    maxLen = Math.max(entry.charBufSize, obj.length);
+                    isCharBuf = true;
+                  }
+                } catch (_) {}
               }
+              if (idx < 0 || idx >= maxLen) {
+                throw new InterpreterError(`Index ${idx} out of bounds (size ${maxLen})`, node.line);
+              }
+              if (isCharBuf && idx >= obj.length) return '\0';
               return obj[idx];
             }
             throw new InterpreterError('Indexing is only supported on arrays, vectors, maps, deques, pointers, and strings', node.line);
@@ -6519,7 +6538,7 @@
               let printed = '';
               for (const item of chain) {
                 const v = await evalExpr(item);
-                printed += typeof v === 'boolean' ? (v ? '1' : '0') : String(v);
+                printed += typeof v === 'boolean' ? (v ? '1' : '0') : (v === '\0' ? '' : String(v));
               }
               emitOutput(printed);
               return printed;

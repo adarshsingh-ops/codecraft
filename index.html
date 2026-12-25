@@ -1057,7 +1057,7 @@
      * Produces exact same character layout as the underlying textarea.
      */
     function highlightCpp(code) {
-      const tokenRegex = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|^\s*#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:if|else|for|while|do|return|break|continue|switch|case|default|using|namespace|std|true|false|NULL|nullptr|sizeof|struct|union|enum|typedef|static|extern|goto|endl|cout|cin|printf|scanf)\b|\b(?:int|float|double|char|bool|void|long|short|unsigned|signed|string|const|vector|auto|size_t|FILE|time_t|clock_t)\b|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]\w*(?=\s*\())/gm;
+      const tokenRegex = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|^\s*#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:if|else|for|while|do|return|break|continue|switch|case|default|using|namespace|std|true|false|NULL|nullptr|sizeof|struct|union|enum|typedef|static|extern|goto|endl|cout|cin|cerr|clog|stdin|stdout|stderr|printf|scanf)\b|\b(?:int|float|double|char|bool|void|long|short|unsigned|signed|string|const|vector|auto|size_t|ssize_t|ptrdiff_t|FILE|time_t|clock_t|int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|intptr_t|uintptr_t)\b|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]\w*(?=\s*\())/gm;
       let result = '';
       let lastIndex = 0;
       let match;
@@ -1072,8 +1072,8 @@
         else if (tok.trimStart().startsWith('#')) cls = 'tok-preproc';
         else if (tok.startsWith('"') || tok.startsWith("'")) cls = 'tok-string';
         else if (/^\d/.test(tok)) cls = 'tok-number';
-        else if (/^(int|float|double|char|bool|void|long|short|unsigned|signed|string|const|vector|auto|size_t|FILE|time_t|clock_t)$/.test(tok)) cls = 'tok-type';
-        else if (/^(if|else|for|while|do|return|break|continue|switch|case|default|using|namespace|std|true|false|NULL|nullptr|sizeof|struct|union|enum|typedef|static|extern|goto|endl|cout|cin|printf|scanf)$/.test(tok)) cls = 'tok-keyword';
+        else if (/^(int|float|double|char|bool|void|long|short|unsigned|signed|string|const|vector|auto|size_t|ssize_t|ptrdiff_t|FILE|time_t|clock_t|int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|intptr_t|uintptr_t)$/.test(tok)) cls = 'tok-type';
+        else if (/^(if|else|for|while|do|return|break|continue|switch|case|default|using|namespace|std|true|false|NULL|nullptr|sizeof|struct|union|enum|typedef|static|extern|goto|endl|cout|cin|cerr|clog|stdin|stdout|stderr|printf|scanf)$/.test(tok)) cls = 'tok-keyword';
         else cls = 'tok-func';
 
         result += `<span class="${cls}">${escapeHtml(tok)}</span>`;
@@ -1529,7 +1529,7 @@
     const BUILTIN_TEMPLATE_FUNCS = new Set(['make_unique', 'make_shared']);
     const TYPE_KEYWORDS = new Set([
       'int', 'float', 'double', 'char', 'bool', 'string', 'void',
-      'long', 'short', 'unsigned', 'signed', 'auto', 'size_t', 'FILE', 'time_t', 'clock_t',
+      'long', 'short', 'unsigned', 'signed', 'auto', 'size_t', 'ssize_t', 'ptrdiff_t', 'FILE', 'time_t', 'clock_t', 'int8_t', 'int16_t', 'int32_t', 'int64_t', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t', 'intptr_t', 'uintptr_t',
       'vector', 'pair', 'stack', 'queue', 'priority_queue', 'deque',
       'set', 'unordered_set', 'map', 'unordered_map',
       ...FSTREAM_TYPES, ...STD_EXCEPTION_TYPES, ...SMART_PTR_TYPES
@@ -1577,7 +1577,24 @@
         ['LONG_MAX', { params: null, body: '2147483647' }],
         ['M_PI', { params: null, body: '3.141592653589793' }],
         ['CLOCKS_PER_SEC', { params: null, body: '1000' }],
-        ['RAND_MAX', { params: null, body: '32767' }]
+        ['RAND_MAX', { params: null, body: '32767' }],
+        ['EOF', { params: null, body: '(-1)' }],
+        ['EXIT_SUCCESS', { params: null, body: '0' }],
+        ['EXIT_FAILURE', { params: null, body: '1' }],
+        ['SHRT_MAX', { params: null, body: '32767' }],
+        ['SHRT_MIN', { params: null, body: '(-32768)' }],
+        ['UINT_MAX', { params: null, body: '4294967295' }],
+        ['LLONG_MAX', { params: null, body: '9007199254740991' }],
+        ['LLONG_MIN', { params: null, body: '(-9007199254740991)' }],
+        ['CHAR_BIT', { params: null, body: '8' }],
+        ['CHAR_MAX', { params: null, body: '127' }],
+        ['CHAR_MIN', { params: null, body: '(-128)' }],
+        ['UCHAR_MAX', { params: null, body: '255' }],
+        ['M_E', { params: null, body: '2.718281828459045' }],
+        ['FLT_MAX', { params: null, body: '3.4028235e38' }],
+        ['DBL_MAX', { params: null, body: '1.7976931348623157e308' }],
+        ['INFINITY', { params: null, body: '(1.0/0.0)' }],
+        ['NAN', { params: null, body: '(0.0/0.0)' }]
       ]);
 
       function expandLine(line) {
@@ -2030,8 +2047,10 @@
           base = 'int';
         } else if (base === 'size_t') {
           base = 'int';
-        } else if (base === 'time_t' || base === 'clock_t') {
+        } else if (base === 'time_t' || base === 'clock_t' || base === 'int64_t' || base === 'uint64_t' || base === 'ssize_t' || base === 'ptrdiff_t' || base === 'intptr_t' || base === 'uintptr_t') {
           base = 'long';
+        } else if (base === 'int8_t' || base === 'int16_t' || base === 'int32_t' || base === 'uint8_t' || base === 'uint16_t' || base === 'uint32_t') {
+          base = 'int';
         }
 
         if (base === 'vector' || base === 'stack' || base === 'queue' || base === 'deque' || base === 'set' || base === 'unordered_set') {
@@ -3271,6 +3290,11 @@
 
       function parsePrimary() {
         const t = peek();
+        if (t.type === 'KEYWORD' && t.value === 'string' && peek(1).value === '::') {
+          pos += 2;
+          const mem = expect('IDENT', undefined, "Expected identifier after 'string::'");
+          return { type: 'QualifiedIdent', parts: ['string', mem.value], isGlobal: false, line: t.line };
+        }
         if (t.type === 'NUMBER') { pos++; return { type: 'Literal', value: t.value, isFloat: t.isFloat, line: t.line }; }
         if (t.type === 'STRING') { pos++; return { type: 'Literal', value: t.value, isString: true, line: t.line }; }
         if (t.type === 'CHAR') { pos++; return { type: 'Literal', value: t.value, isChar: true, line: t.line }; }
@@ -3568,6 +3592,7 @@
       }
       const programStartTimeMs = Date.now();
       let rngState = 1;
+      const coutFmt = { fixed: false, scientific: false, precision: -1, width: 0, fill: ' ', left: false, boolalpha: false, base: 10, showpos: false };
       const templateFunctions = { ...(ast.templateFunctions || {}) };
       const templateFuncSpecs = {};
       const templateStructs = { ...(ast.templateStructs || {}) };
@@ -4647,10 +4672,18 @@
         'malloc', 'calloc', 'realloc', 'free', 'memset', 'memcpy', 'memmove', 'memcmp',
         'fopen', 'fputs', 'fprintf', 'fgets', 'fclose',
         'time', 'clock', 'difftime', 'localtime', 'gmtime', 'mktime', 'ctime', 'asctime', 'strftime',
-        'srand', 'rand'
+        'srand', 'rand', 'exit',
+        'isalpha', 'isdigit', 'isalnum', 'isspace', 'isupper', 'islower', 'ispunct', 'isxdigit', 'isprint', 'iscntrl', 'toupper', 'tolower',
+        'strncmp', 'strncat', 'strchr', 'strrchr', 'strstr', 'strrev', 'strspn', 'strcspn',
+        'atoi', 'atol', 'atoll', 'atof', 'stol', 'stoll', 'stoul', 'stoull',
+        'getchar', 'gets', 'sprintf', 'snprintf', 'sscanf', 'fputc', 'fgetc', 'getc', 'feof', 'rewind', 'fflush', 'perror',
+        'setprecision', 'setw', 'setfill',
+        'cbrt', 'exp', 'exp2', 'fmod', 'hypot', 'trunc', 'asin', 'acos', 'atan', 'atan2', 'sinh', 'cosh', 'tanh', 'fmax', 'fmin', 'labs', 'llabs', 'isnan', 'isinf', 'isfinite',
+        'gcd', 'lcm', 'clamp', 'iota', 'is_sorted', 'next_permutation', 'prev_permutation', 'unique', 'distance', 'advance'
       ]);
 
       class ReturnSignal { constructor(value) { this.value = value; } }
+      class ExitSignal { constructor(code) { this.code = code; } }
       class BreakSignal {}
       class ContinueSignal {}
       class GotoSignal { constructor(label) { this.label = label; } }
@@ -5177,6 +5210,7 @@
             else if (spec === 'x') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16);
             else if (spec === 'X') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16).toUpperCase();
             else if (spec === 'f') out = Number(v || 0).toFixed(prec !== undefined ? parseInt(prec, 10) : 6);
+            else if (spec === 'c') out = typeof v === 'number' ? String.fromCharCode(v) : (String(v ?? '')[0] || '');
             else out = String(v ?? '');
             const width = widthStr ? parseInt(widthStr, 10) : 0;
             if (width > out.length) {
@@ -5201,6 +5235,7 @@
             else if (spec === 'x') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16);
             else if (spec === 'X') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16).toUpperCase();
             else if (spec === 'f') out = Number(v || 0).toFixed(prec !== undefined ? parseInt(prec, 10) : 6);
+            else if (spec === 'c') out = typeof v === 'number' ? String.fromCharCode(v) : (String(v ?? '')[0] || '');
             else out = String(v ?? '');
             const width = widthStr ? parseInt(widthStr, 10) : 0;
             if (width > out.length) {
@@ -5210,6 +5245,10 @@
             }
             return out;
           });
+          if (fp && fp.isStdout) {
+            emitOutput(formatted);
+            return formatted.length;
+          }
           if (fp && fp.__file && !fp.closed) {
             virtualFS.set(fp.name, (virtualFS.get(fp.name) || '') + formatted);
             return formatted.length;
@@ -5390,6 +5429,10 @@
         if (fnName === 'fputs') {
           const text = String(await evalExpr(argNodes[0]));
           const fp = await evalExpr(argNodes[1]);
+          if (fp && fp.isStdout) {
+            emitOutput(text);
+            return 1;
+          }
           if (fp && fp.__file && !fp.closed) {
             virtualFS.set(fp.name, (virtualFS.get(fp.name) || '') + text);
             return 1;
@@ -5399,6 +5442,14 @@
         if (fnName === 'fgets') {
           const maxLen = Math.trunc(await evalExpr(argNodes[1]));
           const fp = await evalExpr(argNodes[2]);
+          if (fp && fp.isStdin) {
+            const rawLine = await readNextLine();
+            const withNl = rawLine + '\n';
+            const chunk = maxLen > 1 ? withNl.slice(0, maxLen - 1) : '';
+            const lv = await resolveLValue(argNodes[0]);
+            lv.set(chunk);
+            return chunk;
+          }
           if (!fp || !fp.__file || fp.closed) return null;
           const content = virtualFS.get(fp.name) || '';
           if (fp.cursor >= content.length) return null;
@@ -5937,6 +5988,312 @@
         }
 
         const args = await evalExprList(argNodes);
+        // <stdio.h> extras: getchar, gets, sprintf, snprintf, sscanf, fputc, fgetc, getc, feof, rewind, fflush, perror
+        if (fnName === 'getchar') {
+          const ln = await readNextLine();
+          return ln.length > 0 ? ln.charCodeAt(0) : 10;
+        }
+        if (fnName === 'gets') {
+          const ln = await readNextLine();
+          if (argNodes.length > 0) {
+            const lv = await resolveLValue(argNodes[0]);
+            lv.set(ln);
+          }
+          return ln;
+        }
+        if (fnName === 'sprintf' || fnName === 'snprintf') {
+          const isN = fnName === 'snprintf';
+          const maxN = isN ? Math.trunc(Number(args[1]) || 0) : Infinity;
+          const fmt = String(args[isN ? 2 : 1] ?? '');
+          let argIdx = isN ? 3 : 2;
+          const formatted = fmt.replace(/%(-)?(0)?(\d+)?(?:\.(\d+))?([difcsuxX]|lld|ld|zu)/g, (_, leftAlign, zeroPad, widthStr, prec, spec) => {
+            const v = args[argIdx++];
+            let out;
+            if (spec === 'd' || spec === 'i' || spec === 'u' || spec === 'ld' || spec === 'lld' || spec === 'zu') out = String(Math.trunc(Number(v) || 0));
+            else if (spec === 'x') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16);
+            else if (spec === 'X') out = (Math.trunc(Number(v) || 0) >>> 0).toString(16).toUpperCase();
+            else if (spec === 'f') out = Number(v || 0).toFixed(prec !== undefined ? parseInt(prec, 10) : 6);
+            else if (spec === 'c') out = typeof v === 'number' ? String.fromCharCode(v) : (String(v ?? '')[0] || '');
+            else out = String(v ?? '');
+            const width = widthStr ? parseInt(widthStr, 10) : 0;
+            if (width > out.length) {
+              if (leftAlign) out = out.padEnd(width, ' ');
+              else if (zeroPad && out.startsWith('-')) out = '-' + out.slice(1).padStart(width - 1, '0');
+              else out = out.padStart(width, zeroPad ? '0' : ' ');
+            }
+            return out;
+          });
+          const written = isN && maxN > 0 ? formatted.slice(0, maxN - 1) : (isN && maxN <= 0 ? '' : formatted);
+          const lv = await resolveLValue(argNodes[0]);
+          lv.set(written);
+          return formatted.length;
+        }
+        if (fnName === 'sscanf') {
+          const srcStr = String(args[0] ?? '');
+          const fmt = String(args[1] ?? '');
+          const toks = srcStr.trim() ? srcStr.trim().split(/\s+/) : [];
+          let tIdx = 0;
+          let matched = 0;
+          const specs = [...fmt.matchAll(/%([difcsu]|lld|ld|lf)/g)];
+          for (let k = 0; k < specs.length && (k + 2) < argNodes.length && tIdx < toks.length; k++) {
+            const spec = specs[k][1];
+            const raw = toks[tIdx++];
+            const target = args[k + 2];
+            let parsed = raw;
+            if (spec === 'd' || spec === 'i' || spec === 'u' || spec === 'ld' || spec === 'lld') parsed = parseInt(raw, 10) || 0;
+            else if (spec === 'f' || spec === 'lf') parsed = parseFloat(raw) || 0;
+            else if (spec === 'c') parsed = raw[0] || '\0';
+            if (target && target.__ptr) {
+              target.target[target.offset] = parsed;
+              if (target.entryRef) target.entryRef.value = coerceValue(target.entryRef.type, parsed);
+              matched++;
+            } else if (target && target.__lval) {
+              target.__lval.set(parsed);
+              matched++;
+            } else if (argNodes[k + 2].type === 'Identifier') {
+              const lv = await resolveLValue(argNodes[k + 2]);
+              lv.set(parsed);
+              matched++;
+            }
+          }
+          return matched;
+        }
+        if (fnName === 'fputc') {
+          const ch = typeof args[0] === 'number' ? String.fromCharCode(args[0]) : (String(args[0] ?? '')[0] || '');
+          const fp = args[1];
+          if (fp && fp.isStdout) { emitOutput(ch); return ch.charCodeAt(0) || 0; }
+          if (fp && fp.__file && !fp.closed) {
+            virtualFS.set(fp.name, (virtualFS.get(fp.name) || '') + ch);
+            return ch.charCodeAt(0) || 0;
+          }
+          return -1;
+        }
+        if (fnName === 'fgetc' || fnName === 'getc') {
+          const fp = args[0];
+          if (fp && fp.isStdin) {
+            const ln = await readNextLine();
+            return ln.length > 0 ? ln.charCodeAt(0) : -1;
+          }
+          if (!fp || !fp.__file || fp.closed) return -1;
+          const content = virtualFS.get(fp.name) || '';
+          if (fp.cursor >= content.length) return -1;
+          return content.charCodeAt(fp.cursor++);
+        }
+        if (fnName === 'feof') {
+          const fp = args[0];
+          if (!fp || !fp.__file) return 1;
+          const content = virtualFS.get(fp.name) || '';
+          return fp.cursor >= content.length ? 1 : 0;
+        }
+        if (fnName === 'rewind') {
+          const fp = args[0];
+          if (fp && fp.__file) fp.cursor = 0;
+          return 0;
+        }
+        if (fnName === 'fflush') return 0;
+        if (fnName === 'perror') {
+          const msg = String(args[0] ?? '');
+          emitOutput(msg ? `${msg}: Error\n` : 'Error\n');
+          return 0;
+        }
+        if (fnName === 'exit') {
+          throw new ExitSignal(Math.trunc(Number(args[0]) || 0));
+        }
+
+        // <iomanip> manipulators
+        if (fnName === 'setprecision') return { __manip: 'setprecision', arg: Math.trunc(Number(args[0]) || 0) };
+        if (fnName === 'setw') return { __manip: 'setw', arg: Math.max(0, Math.trunc(Number(args[0]) || 0)) };
+        if (fnName === 'setfill') {
+          const ch = typeof args[0] === 'number' ? String.fromCharCode(args[0]) : (String(args[0] ?? ' ')[0] || ' ');
+          return { __manip: 'setfill', arg: ch };
+        }
+
+        // <ctype.h> / <cctype>
+        if (fnName === 'isalpha' || fnName === 'isdigit' || fnName === 'isalnum' || fnName === 'isspace' || fnName === 'isupper' || fnName === 'islower' || fnName === 'ispunct' || fnName === 'isxdigit' || fnName === 'isprint' || fnName === 'iscntrl' || fnName === 'toupper' || fnName === 'tolower') {
+          const raw = args[0];
+          const ch = typeof raw === 'number' ? String.fromCharCode(raw) : (String(raw ?? '')[0] || '\0');
+          const code = ch.charCodeAt(0);
+          if (fnName === 'isalpha') return /[A-Za-z]/.test(ch) ? 1 : 0;
+          if (fnName === 'isdigit') return /[0-9]/.test(ch) ? 1 : 0;
+          if (fnName === 'isalnum') return /[A-Za-z0-9]/.test(ch) ? 1 : 0;
+          if (fnName === 'isspace') return /[ \t\n\r\v\f]/.test(ch) ? 1 : 0;
+          if (fnName === 'isupper') return /[A-Z]/.test(ch) ? 1 : 0;
+          if (fnName === 'islower') return /[a-z]/.test(ch) ? 1 : 0;
+          if (fnName === 'ispunct') return (code >= 33 && code <= 126 && !/[A-Za-z0-9]/.test(ch)) ? 1 : 0;
+          if (fnName === 'isxdigit') return /[0-9A-Fa-f]/.test(ch) ? 1 : 0;
+          if (fnName === 'isprint') return (code >= 32 && code <= 126) ? 1 : 0;
+          if (fnName === 'iscntrl') return (code < 32 || code === 127) ? 1 : 0;
+          if (fnName === 'toupper') {
+            const up = ch.toUpperCase();
+            return typeof raw === 'number' ? up.charCodeAt(0) : up;
+          }
+          if (fnName === 'tolower') {
+            const lo = ch.toLowerCase();
+            return typeof raw === 'number' ? lo.charCodeAt(0) : lo;
+          }
+        }
+
+        // <string.h> / <cstring> extras
+        if (fnName === 'strncmp') {
+          const n = Math.max(0, Math.trunc(Number(args[2]) || 0));
+          const a = String(args[0] ?? '').slice(0, n);
+          const b = String(args[1] ?? '').slice(0, n);
+          return a === b ? 0 : (a < b ? -1 : 1);
+        }
+        if (fnName === 'strncat') {
+          const lv = await resolveLValue(argNodes[0]);
+          const n = Math.max(0, Math.trunc(Number(args[2]) || 0));
+          const res = String(lv.get() ?? '') + String(args[1] ?? '').slice(0, n);
+          lv.set(res);
+          return res;
+        }
+        if (fnName === 'strchr') {
+          const s = String(args[0] ?? '');
+          const ch = typeof args[1] === 'number' ? String.fromCharCode(args[1]) : (String(args[1] ?? '')[0] || '\0');
+          const idx = s.indexOf(ch);
+          return idx === -1 ? null : s.slice(idx);
+        }
+        if (fnName === 'strrchr') {
+          const s = String(args[0] ?? '');
+          const ch = typeof args[1] === 'number' ? String.fromCharCode(args[1]) : (String(args[1] ?? '')[0] || '\0');
+          const idx = s.lastIndexOf(ch);
+          return idx === -1 ? null : s.slice(idx);
+        }
+        if (fnName === 'strstr') {
+          const h = String(args[0] ?? '');
+          const n = String(args[1] ?? '');
+          const idx = h.indexOf(n);
+          return idx === -1 ? null : h.slice(idx);
+        }
+        if (fnName === 'strrev') {
+          const lv = await resolveLValue(argNodes[0]);
+          const rev = String(lv.get() ?? '').split('').reverse().join('');
+          lv.set(rev);
+          return rev;
+        }
+        if (fnName === 'strspn') {
+          const s = String(args[0] ?? '');
+          const accept = new Set(String(args[1] ?? '').split(''));
+          let i = 0;
+          while (i < s.length && accept.has(s[i])) i++;
+          return i;
+        }
+        if (fnName === 'strcspn') {
+          const s = String(args[0] ?? '');
+          const reject = new Set(String(args[1] ?? '').split(''));
+          let i = 0;
+          while (i < s.length && !reject.has(s[i])) i++;
+          return i;
+        }
+
+        // <stdlib.h> / <string> conversions
+        if (fnName === 'atoi' || fnName === 'atol' || fnName === 'atoll' || fnName === 'stol' || fnName === 'stoll' || fnName === 'stoul' || fnName === 'stoull') {
+          return parseInt(String(args[0] ?? '0'), 10) || 0;
+        }
+        if (fnName === 'atof') return parseFloat(String(args[0] ?? '0')) || 0;
+
+        // <math.h> / <cmath> extras
+        if (fnName === 'cbrt') return Math.cbrt(args[0]);
+        if (fnName === 'exp') return Math.exp(args[0]);
+        if (fnName === 'exp2') return Math.pow(2, args[0]);
+        if (fnName === 'fmod') return args[0] % args[1];
+        if (fnName === 'hypot') return Math.hypot(args[0], args[1]);
+        if (fnName === 'trunc') return Math.trunc(args[0]);
+        if (fnName === 'asin') return Math.asin(args[0]);
+        if (fnName === 'acos') return Math.acos(args[0]);
+        if (fnName === 'atan') return Math.atan(args[0]);
+        if (fnName === 'atan2') return Math.atan2(args[0], args[1]);
+        if (fnName === 'sinh') return Math.sinh(args[0]);
+        if (fnName === 'cosh') return Math.cosh(args[0]);
+        if (fnName === 'tanh') return Math.tanh(args[0]);
+        if (fnName === 'fmax') return Math.max(args[0], args[1]);
+        if (fnName === 'fmin') return Math.min(args[0], args[1]);
+        if (fnName === 'labs' || fnName === 'llabs') return Math.abs(Math.trunc(args[0]));
+        if (fnName === 'isnan') return Number.isNaN(Number(args[0])) ? 1 : 0;
+        if (fnName === 'isinf') return (!Number.isFinite(Number(args[0])) && !Number.isNaN(Number(args[0]))) ? 1 : 0;
+        if (fnName === 'isfinite') return Number.isFinite(Number(args[0])) ? 1 : 0;
+
+        // <numeric> & <algorithm> & <iterator> extras
+        if (fnName === 'gcd') {
+          let a = Math.abs(Math.trunc(Number(args[0]) || 0));
+          let b = Math.abs(Math.trunc(Number(args[1]) || 0));
+          while (b !== 0) { const t = a % b; a = b; b = t; }
+          return a;
+        }
+        if (fnName === 'lcm') {
+          const a = Math.abs(Math.trunc(Number(args[0]) || 0));
+          const b = Math.abs(Math.trunc(Number(args[1]) || 0));
+          if (a === 0 || b === 0) return 0;
+          let x = a, y = b;
+          while (y !== 0) { const t = x % y; x = y; y = t; }
+          return Math.trunc((a / x) * b);
+        }
+        if (fnName === 'clamp') return Math.min(Math.max(args[0], args[1]), args[2]);
+        const getIterArr = (it) => (it && it.__iter) ? (it.arrRef ? it.arrRef.value : (it.stlRef ? it.stlRef.items : null)) : null;
+        if (fnName === 'iota') {
+          const first = args[0], last = args[1];
+          const arr = getIterArr(first);
+          let val = Number(args[2]) || 0;
+          if (arr && last && last.__iter) {
+            for (let i = first.index; i < last.index; i++) arr[i] = val++;
+          }
+          return 0;
+        }
+        if (fnName === 'is_sorted') {
+          const first = args[0], last = args[1];
+          const arr = getIterArr(first);
+          if (arr && last && last.__iter) {
+            for (let i = first.index + 1; i < last.index; i++) {
+              if (arr[i] < arr[i - 1]) return false;
+            }
+            return true;
+          }
+          return true;
+        }
+        if (fnName === 'next_permutation' || fnName === 'prev_permutation') {
+          const first = args[0], last = args[1];
+          const arr = getIterArr(first);
+          if (arr && last && last.__iter) {
+            const lo = first.index, hi = last.index;
+            const isNext = fnName === 'next_permutation';
+            let i = hi - 2;
+            while (i >= lo && (isNext ? arr[i] >= arr[i + 1] : arr[i] <= arr[i + 1])) i--;
+            if (i < lo) {
+              let l = lo, r = hi - 1;
+              while (l < r) { const t = arr[l]; arr[l] = arr[r]; arr[r] = t; l++; r--; }
+              return false;
+            }
+            let j = hi - 1;
+            while (isNext ? arr[j] <= arr[i] : arr[j] >= arr[i]) j--;
+            const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+            let l = i + 1, r = hi - 1;
+            while (l < r) { const tmp = arr[l]; arr[l] = arr[r]; arr[r] = tmp; l++; r--; }
+            return true;
+          }
+          return false;
+        }
+        if (fnName === 'unique') {
+          const first = args[0], last = args[1];
+          const arr = getIterArr(first);
+          if (arr && last && last.__iter) {
+            if (first.index >= last.index) return { ...first, index: last.index };
+            let w = first.index + 1;
+            for (let r = first.index + 1; r < last.index; r++) {
+              if (arr[r] !== arr[w - 1]) arr[w++] = arr[r];
+            }
+            return { ...first, index: w };
+          }
+          return first;
+        }
+        if (fnName === 'distance') {
+          if (args[0] && args[0].__iter && args[1] && args[1].__iter) return args[1].index - args[0].index;
+          return 0;
+        }
+        if (fnName === 'advance') {
+          if (args[0] && args[0].__iter) args[0].index += Math.trunc(Number(args[1]) || 0);
+          return 0;
+        }
+
         if (fnName === 'min') return Math.min(args[0], args[1]);
         if (fnName === 'max') return Math.max(args[0], args[1]);
         if (fnName === 'abs' || fnName === 'fabs') return Math.abs(args[0]);
@@ -6166,6 +6523,7 @@
           case 'QualifiedIdent': {
             const nsParts = node.parts.slice(0, -1);
             const member = node.parts[node.parts.length - 1];
+            if (member === 'npos' && nsParts[nsParts.length - 1] === 'string') return -1;
             if (nsParts.length > 0) {
               const clsInfo = resolveClassByPath(nsParts, node.isGlobal ? rootNs : null);
               if (clsInfo) {
@@ -6186,7 +6544,14 @@
           }
           case 'Identifier': {
             if (node.name === 'endl') return '\n';
-            if (node.name === 'cout' || node.name === 'cin') return { __stream: node.name };
+            if (node.name === 'cout' || node.name === 'cin' || node.name === 'cerr' || node.name === 'clog') return { __stream: node.name };
+            if (node.name === 'stdin' || node.name === 'stdout' || node.name === 'stderr') {
+              return { __stream: node.name, __file: true, isStdin: node.name === 'stdin', isStdout: node.name !== 'stdin', name: node.name, closed: false };
+            }
+            if (node.name === 'fixed' || node.name === 'scientific' || node.name === 'defaultfloat' || node.name === 'boolalpha' || node.name === 'noboolalpha' || node.name === 'left' || node.name === 'right' || node.name === 'hex' || node.name === 'dec' || node.name === 'oct' || node.name === 'showpos' || node.name === 'noshowpos' || node.name === 'flush' || node.name === 'ws') {
+              return { __manip: node.name };
+            }
+            if (node.name === 'npos') return -1;
             const f = currentFrame();
             if (f) {
               for (let i = f.scopes.length - 1; i >= 0; i--) {
@@ -6534,11 +6899,56 @@
               chain.unshift(cur.right);
               cur = cur.left;
             }
-            if (cur.type === 'Identifier' && cur.name === 'cout' && node.op === '<<') {
+            if (cur.type === 'Identifier' && (cur.name === 'cout' || cur.name === 'cerr' || cur.name === 'clog') && node.op === '<<') {
               let printed = '';
               for (const item of chain) {
                 const v = await evalExpr(item);
-                printed += typeof v === 'boolean' ? (v ? '1' : '0') : (v === '\0' ? '' : String(v));
+                if (v && v.__manip) {
+                  if (v.__manip === 'fixed') { coutFmt.fixed = true; coutFmt.scientific = false; }
+                  else if (v.__manip === 'scientific') { coutFmt.scientific = true; coutFmt.fixed = false; }
+                  else if (v.__manip === 'defaultfloat') { coutFmt.fixed = false; coutFmt.scientific = false; }
+                  else if (v.__manip === 'boolalpha') coutFmt.boolalpha = true;
+                  else if (v.__manip === 'noboolalpha') coutFmt.boolalpha = false;
+                  else if (v.__manip === 'left') coutFmt.left = true;
+                  else if (v.__manip === 'right') coutFmt.left = false;
+                  else if (v.__manip === 'hex') coutFmt.base = 16;
+                  else if (v.__manip === 'oct') coutFmt.base = 8;
+                  else if (v.__manip === 'dec') coutFmt.base = 10;
+                  else if (v.__manip === 'showpos') coutFmt.showpos = true;
+                  else if (v.__manip === 'noshowpos') coutFmt.showpos = false;
+                  else if (v.__manip === 'setprecision') coutFmt.precision = v.arg;
+                  else if (v.__manip === 'setw') coutFmt.width = v.arg;
+                  else if (v.__manip === 'setfill') coutFmt.fill = v.arg;
+                  continue;
+                }
+                let piece;
+                if (typeof v === 'boolean') {
+                  piece = coutFmt.boolalpha ? (v ? 'true' : 'false') : (v ? '1' : '0');
+                } else if (typeof v === 'number') {
+                  if (coutFmt.base !== 10 && Number.isInteger(v)) {
+                    piece = (v >>> 0).toString(coutFmt.base);
+                  } else if (coutFmt.fixed && !Number.isInteger(v)) {
+                    const p = coutFmt.precision >= 0 ? coutFmt.precision : 6;
+                    piece = v.toFixed(p);
+                  } else if (coutFmt.scientific && !Number.isInteger(v)) {
+                    const p = coutFmt.precision >= 0 ? coutFmt.precision : 6;
+                    piece = v.toExponential(p);
+                  } else if (coutFmt.precision >= 0 && !Number.isInteger(v)) {
+                    piece = Number(v.toPrecision(Math.max(1, coutFmt.precision))).toString();
+                  } else {
+                    piece = String(v);
+                  }
+                  if (coutFmt.showpos && v >= 0 && coutFmt.base === 10) piece = '+' + piece;
+                } else {
+                  piece = v === '\0' ? '' : String(v);
+                }
+                if (coutFmt.width > 0) {
+                  if (piece.length < coutFmt.width) {
+                    piece = coutFmt.left ? piece.padEnd(coutFmt.width, coutFmt.fill) : piece.padStart(coutFmt.width, coutFmt.fill);
+                  }
+                  coutFmt.width = 0;
+                }
+                printed += piece;
               }
               emitOutput(printed);
               return printed;
@@ -6546,6 +6956,10 @@
             if (cur.type === 'Identifier' && cur.name === 'cin' && node.op === '>>') {
               const readNames = [];
               for (const item of chain) {
+                if (item.type === 'Identifier' && item.name === 'ws') {
+                  if (stdinLineCursor < stdinLines.length) stdinLineCursor++;
+                  continue;
+                }
                 const lv = await resolveLValue(item);
                 const raw = await readNextToken();
                 lv.set(raw);
@@ -6595,6 +7009,58 @@
             if (node.callee.type === 'MemberExpr') {
               const objNode = node.callee.object;
               const method = node.callee.property;
+
+              // Built-in standard stream methods: cin.getline / cin.get / cin.ignore / cin.clear / cout.put / cout.flush
+              if (objNode.type === 'Identifier' && objNode.name === 'cin') {
+                if (method === 'getline' || (method === 'get' && node.args.length >= 2)) {
+                  const maxSize = node.args.length >= 2 ? Math.trunc(Number(await evalExpr(node.args[1])) || 0) : 0;
+                  const delim = node.args.length >= 3 ? String(await evalExpr(node.args[2]))[0] : null;
+                  const hadPreloaded = stdinLineCursor < stdinLines.length;
+                  const rawLine = await readNextLine();
+                  let text = rawLine;
+                  if (delim) {
+                    const dIdx = text.indexOf(delim);
+                    if (dIdx !== -1) text = text.slice(0, dIdx);
+                  }
+                  if (maxSize > 0) text = text.slice(0, Math.max(0, maxSize - 1));
+                  if (node.args.length >= 1) {
+                    const lv = await resolveLValue(node.args[0]);
+                    lv.set(text);
+                  }
+                  if (!hadPreloaded && !(hooks && hooks.onNeedInput) && rawLine === '') return false;
+                  return { __stream: 'cin' };
+                }
+                if (method === 'get') {
+                  const ln = await readNextLine();
+                  const ch = ln.length > 0 ? ln[0] : '\n';
+                  if (node.args.length === 1) {
+                    const lv = await resolveLValue(node.args[0]);
+                    lv.set(ch);
+                    return { __stream: 'cin' };
+                  }
+                  return ch.charCodeAt(0);
+                }
+                if (method === 'ignore') {
+                  if (stdinLineCursor < stdinLines.length) stdinLineCursor++;
+                  return { __stream: 'cin' };
+                }
+                if (method === 'clear') return { __stream: 'cin' };
+                if (method === 'eof') return !(hooks && hooks.onNeedInput) && stdinLineCursor >= stdinLines.length;
+                if (method === 'fail') return false;
+                if (method === 'good') return true;
+                throw new InterpreterError(`Unknown method 'cin.${method}()'`, node.line);
+              }
+              if (objNode.type === 'Identifier' && objNode.name === 'cout') {
+                if (method === 'put') {
+                  const v = node.args.length > 0 ? await evalExpr(node.args[0]) : '';
+                  const ch = typeof v === 'number' ? String.fromCharCode(v) : (String(v)[0] || '');
+                  emitOutput(ch === '\0' ? '' : ch);
+                  return { __stream: 'cout' };
+                }
+                if (method === 'flush') return { __stream: 'cout' };
+                throw new InterpreterError(`Unknown method 'cout.${method}()'`, node.line);
+              }
+
               const args = await evalExprList(node.args);
 
               let targetVal = null;
@@ -6941,7 +7407,42 @@
                   const start = Math.trunc(args[0] || 0);
                   return args.length > 1 ? targetVal.substr(start, Math.trunc(args[1])) : targetVal.substr(start);
                 }
-                if (method === 'find') return targetVal.indexOf(String(args[0] ?? ''));
+                if (method === 'c_str' || method === 'data') return targetVal;
+                if (method === 'find') return targetVal.indexOf(String(args[0] ?? ''), args.length > 1 ? Math.trunc(args[1]) : 0);
+                if (method === 'rfind') return args.length > 1 ? targetVal.lastIndexOf(String(args[0] ?? ''), Math.trunc(args[1])) : targetVal.lastIndexOf(String(args[0] ?? ''));
+                if (method === 'compare') {
+                  const other = String(args[0] ?? '');
+                  return targetVal === other ? 0 : (targetVal < other ? -1 : 1);
+                }
+                if (method === 'starts_with') return targetVal.startsWith(String(args[0] ?? ''));
+                if (method === 'ends_with') return targetVal.endsWith(String(args[0] ?? ''));
+                if (method === 'append' && entry) {
+                  entry.value += String(args[0] ?? '');
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return entry.value;
+                }
+                if (method === 'insert' && entry) {
+                  const p = Math.max(0, Math.min(entry.value.length, Math.trunc(args[0] || 0)));
+                  const ins = String(args[1] ?? '');
+                  entry.value = entry.value.slice(0, p) + ins + entry.value.slice(p);
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return entry.value;
+                }
+                if (method === 'erase' && entry) {
+                  const p = Math.max(0, Math.min(entry.value.length, Math.trunc(args[0] || 0)));
+                  const len = args.length > 1 ? Math.max(0, Math.trunc(args[1])) : (entry.value.length - p);
+                  entry.value = entry.value.slice(0, p) + entry.value.slice(p + len);
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return entry.value;
+                }
+                if (method === 'replace' && entry) {
+                  const p = Math.max(0, Math.min(entry.value.length, Math.trunc(args[0] || 0)));
+                  const len = Math.max(0, Math.trunc(args[1] || 0));
+                  const rep = String(args[2] ?? '');
+                  entry.value = entry.value.slice(0, p) + rep + entry.value.slice(p + len);
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return entry.value;
+                }
                 if (method === 'push_back' && entry) {
                   entry.value += String(args[0] ?? '');
                   if (rootName) lastMutatedVar = { frameIdx, name: rootName };
@@ -7850,6 +8351,7 @@
       try {
         await callFunction(mainOverloads[0], []);
       } catch (sig) {
+        if (sig instanceof ExitSignal) return { output, steps };
         if (sig instanceof CppException) {
           const msg = sig.value && sig.value.__stdException ? sig.value.message : formatVal(sig.value);
           throw new InterpreterError(`Uncaught C++ exception of type '${sig.cppType}': ${msg}`, sig.line);

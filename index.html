@@ -6112,7 +6112,8 @@
           if (!first?.__iter || !last?.__iter || first.arrRef !== last.arrRef) {
             throw new InterpreterError("sort() requires valid iterators from the same container (e.g., arr.begin(), arr.end())", line);
           }
-          const arr = first.arrRef.value;
+          const isStrContainer = typeof first.arrRef.value === 'string';
+          const arr = isStrContainer ? Array.from(first.arrRef.value) : first.arrRef.value;
           const slice = arr.slice(first.index, last.index);
           let cmpMode = 'asc';
           let customFn = null;
@@ -6140,14 +6141,17 @@
           } else {
             slice.sort((a, b) => {
               if (typeof a === 'string' && typeof b === 'string') {
-                return cmpMode === 'desc' ? b.localeCompare(a) : a.localeCompare(b);
+                const cmp = a < b ? -1 : (a > b ? 1 : 0);
+                return cmpMode === 'desc' ? -cmp : cmp;
               }
               return cmpMode === 'desc' ? (b - a) : (a - b);
             });
           }
           for (let k = 0; k < slice.length; k++) arr[first.index + k] = slice[k];
+          if (isStrContainer) first.arrRef.value = arr.join('');
           lastMutatedVar = { frameIdx: first.frameIdx, name: first.arrName };
-          return { __stlInfo: `Sorted <span class="exp-chip">${first.arrName}</span> (${cmpMode === 'desc' ? 'descending' : 'ascending'}) → <span class="exp-chip">[${arr.join(', ')}]</span>.` };
+          const disp = isStrContainer ? `"${first.arrRef.value}"` : `[${arr.join(', ')}]`;
+          return { __stlInfo: `Sorted <span class="exp-chip">${first.arrName}</span> (${cmpMode === 'desc' ? 'descending' : 'ascending'}) → <span class="exp-chip">${disp}</span>.` };
         }
         if (fnName === 'reverse') {
           const first = await evalExpr(argNodes[0]);
@@ -6155,11 +6159,14 @@
           if (!first?.__iter || !last?.__iter || first.arrRef !== last.arrRef) {
             throw new InterpreterError("reverse() requires valid iterators (e.g., arr.begin(), arr.end())", line);
           }
-          const arr = first.arrRef.value;
+          const isStrContainer = typeof first.arrRef.value === 'string';
+          const arr = isStrContainer ? Array.from(first.arrRef.value) : first.arrRef.value;
           const slice = arr.slice(first.index, last.index).reverse();
           for (let k = 0; k < slice.length; k++) arr[first.index + k] = slice[k];
+          if (isStrContainer) first.arrRef.value = arr.join('');
           lastMutatedVar = { frameIdx: first.frameIdx, name: first.arrName };
-          return { __stlInfo: `Reversed <span class="exp-chip">${first.arrName}</span> → <span class="exp-chip">[${arr.join(', ')}]</span>.` };
+          const disp = isStrContainer ? `"${first.arrRef.value}"` : `[${arr.join(', ')}]`;
+          return { __stlInfo: `Reversed <span class="exp-chip">${first.arrName}</span> → <span class="exp-chip">${disp}</span>.` };
         }
         if (fnName === 'binary_search') {
           const first = await evalExpr(argNodes[0]);
@@ -7938,6 +7945,27 @@
                 }
                 if (method === 'begin') return { __iter: true, stlRef: targetVal, index: 0 };
                 if (method === 'end') return { __iter: true, stlRef: targetVal, index: targetVal.items.length };
+                if (method === 'contains') {
+                  const val = coerceValue(targetVal.elemType || 'auto', args[0]);
+                  return targetVal.items.includes(val);
+                }
+                if (method === 'lower_bound') {
+                  const val = coerceValue(targetVal.elemType || 'auto', args[0]);
+                  const idx = targetVal.items.findIndex(x => compareKeys(x, val) >= 0);
+                  return { __iter: true, stlRef: targetVal, index: idx === -1 ? targetVal.items.length : idx };
+                }
+                if (method === 'upper_bound') {
+                  const val = coerceValue(targetVal.elemType || 'auto', args[0]);
+                  const idx = targetVal.items.findIndex(x => compareKeys(x, val) > 0);
+                  return { __iter: true, stlRef: targetVal, index: idx === -1 ? targetVal.items.length : idx };
+                }
+                if (method === 'swap' && args[0] && args[0].__stl === 'set') {
+                  const tmp = targetVal.items;
+                  targetVal.items = args[0].items;
+                  args[0].items = tmp;
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return 0;
+                }
                 if (method === 'size') return targetVal.items.length;
                 if (method === 'empty') return targetVal.items.length === 0;
                 if (method === 'clear') { targetVal.items = []; if (rootName) lastMutatedVar = { frameIdx, name: rootName }; return 0; }
@@ -7980,6 +8008,33 @@
                 }
                 if (method === 'begin') return { __iter: true, stlRef: targetVal, index: 0 };
                 if (method === 'end') return { __iter: true, stlRef: targetVal, index: targetVal.entries.length };
+                if (method === 'contains') {
+                  const ck = coerceValue(targetVal.keyType || 'auto', args[0]);
+                  return targetVal.entries.some(e => e.first === ck);
+                }
+                if (method === 'at') {
+                  const ck = coerceValue(targetVal.keyType || 'auto', args[0]);
+                  const found = targetVal.entries.find(e => e.first === ck);
+                  if (!found) throw new InterpreterError(`Key '${ck}' not found in map.at()`, node.line);
+                  return found.second;
+                }
+                if (method === 'lower_bound') {
+                  const ck = coerceValue(targetVal.keyType || 'auto', args[0]);
+                  const idx = targetVal.entries.findIndex(e => compareKeys(e.first, ck) >= 0);
+                  return { __iter: true, stlRef: targetVal, index: idx === -1 ? targetVal.entries.length : idx };
+                }
+                if (method === 'upper_bound') {
+                  const ck = coerceValue(targetVal.keyType || 'auto', args[0]);
+                  const idx = targetVal.entries.findIndex(e => compareKeys(e.first, ck) > 0);
+                  return { __iter: true, stlRef: targetVal, index: idx === -1 ? targetVal.entries.length : idx };
+                }
+                if (method === 'swap' && args[0] && args[0].__stl === 'map') {
+                  const tmp = targetVal.entries;
+                  targetVal.entries = args[0].entries;
+                  args[0].entries = tmp;
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return 0;
+                }
                 if (method === 'size') return targetVal.entries.length;
                 if (method === 'empty') return targetVal.entries.length === 0;
                 if (method === 'clear') { targetVal.entries = []; if (rootName) lastMutatedVar = { frameIdx, name: rootName }; return 0; }
@@ -8032,6 +8087,49 @@
                   if (rootName) lastMutatedVar = { frameIdx, name: rootName };
                   return newSize;
                 }
+                if (method === 'assign') {
+                  const count = Math.max(0, Math.trunc(args[0] || 0));
+                  const eType = (entry && entry.elemType && entry.elemType !== 'vector') ? entry.elemType : 'int';
+                  const fillVal = args.length > 1 ? coerceValue(eType, args[1]) : defaultVal(eType);
+                  targetVal.length = 0;
+                  for (let k = 0; k < count; k++) targetVal.push(deepCloneVal(fillVal));
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return count;
+                }
+                if (method === 'insert') {
+                  const posIdx = (args[0] && args[0].__iter) ? args[0].index : Math.trunc(args[0] || 0);
+                  const clamped = Math.max(0, Math.min(targetVal.length, posIdx));
+                  const eType = (entry && entry.elemType && entry.elemType !== 'vector') ? entry.elemType : 'auto';
+                  const insVal = eType !== 'auto' ? coerceValue(eType, args[1]) : deepCloneVal(args[1]);
+                  targetVal.splice(clamped, 0, insVal);
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return { __iter: true, arrRef: arrRefObj, arrName: rootName || 'vec', index: clamped, frameIdx };
+                }
+                if (method === 'erase') {
+                  const startIdx = (args[0] && args[0].__iter) ? args[0].index : Math.trunc(args[0] || 0);
+                  const endIdx = args.length > 1
+                    ? ((args[1] && args[1].__iter) ? args[1].index : Math.trunc(args[1] || startIdx + 1))
+                    : startIdx + 1;
+                  const s = Math.max(0, Math.min(targetVal.length, startIdx));
+                  const delCount = Math.max(0, Math.min(targetVal.length - s, endIdx - s));
+                  targetVal.splice(s, delCount);
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return { __iter: true, arrRef: arrRefObj, arrName: rootName || 'vec', index: s, frameIdx };
+                }
+                if (method === 'swap' && Array.isArray(args[0])) {
+                  const other = args[0];
+                  const tmp = targetVal.slice();
+                  targetVal.length = 0;
+                  for (const item of other) targetVal.push(item);
+                  other.length = 0;
+                  for (const item of tmp) other.push(item);
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return 0;
+                }
+                if (method === 'capacity') return Math.max(targetVal.length, 1);
+                if (method === 'max_size') return 1073741823;
+                if (method === 'reserve' || method === 'shrink_to_fit') return 0;
+                if (method === 'data') return targetVal;
               }
 
               // 9. Strings
@@ -8075,31 +8173,139 @@
                   }
                   return lhs.length - rhs.length;
                 }
+                if (method === 'begin') {
+                  const strRefObj = entry || { value: targetVal };
+                  return { __iter: true, arrRef: strRefObj, arrName: rootName || 'str', index: 0, frameIdx, isStr: true };
+                }
+                if (method === 'end') {
+                  const strRefObj = entry || { value: targetVal };
+                  return { __iter: true, arrRef: strRefObj, arrName: rootName || 'str', index: targetVal.length, frameIdx, isStr: true };
+                }
                 if (method === 'starts_with') return targetVal.startsWith(String(args[0] ?? ''));
                 if (method === 'ends_with') return targetVal.endsWith(String(args[0] ?? ''));
+                if (method === 'contains') return targetVal.includes(String(args[0] ?? ''));
+                if (method === 'capacity') return Math.max(15, targetVal.length);
+                if (method === 'max_size') return 4611686018427387903;
+                if (method === 'reserve' || method === 'shrink_to_fit') return 0;
+                if (method === 'find_first_of') {
+                  const chars = String(args[0] ?? '');
+                  const start = args.length > 1 ? Math.max(0, Math.trunc(args[1])) : 0;
+                  for (let k = start; k < targetVal.length; k++) {
+                    if (chars.includes(targetVal[k])) return k;
+                  }
+                  return -1;
+                }
+                if (method === 'find_last_of') {
+                  const chars = String(args[0] ?? '');
+                  const start = args.length > 1 ? Math.min(targetVal.length - 1, Math.trunc(args[1])) : targetVal.length - 1;
+                  for (let k = start; k >= 0; k--) {
+                    if (chars.includes(targetVal[k])) return k;
+                  }
+                  return -1;
+                }
+                if (method === 'find_first_not_of') {
+                  const chars = String(args[0] ?? '');
+                  const start = args.length > 1 ? Math.max(0, Math.trunc(args[1])) : 0;
+                  for (let k = start; k < targetVal.length; k++) {
+                    if (!chars.includes(targetVal[k])) return k;
+                  }
+                  return -1;
+                }
+                if (method === 'find_last_not_of') {
+                  const chars = String(args[0] ?? '');
+                  const start = args.length > 1 ? Math.min(targetVal.length - 1, Math.trunc(args[1])) : targetVal.length - 1;
+                  for (let k = start; k >= 0; k--) {
+                    if (!chars.includes(targetVal[k])) return k;
+                  }
+                  return -1;
+                }
+                if (method === 'copy' && node.args.length >= 2) {
+                  const len = Math.max(0, Math.trunc(args[1] || 0));
+                  const pos = args.length > 2 ? Math.max(0, Math.trunc(args[2] || 0)) : 0;
+                  const sub = targetVal.substr(pos, len);
+                  const destLv = await resolveLValue(node.args[0]);
+                  if (destLv) destLv.set(sub);
+                  return sub.length;
+                }
+                if (method === 'swap' && entry && node.args.length >= 1) {
+                  const otherLv = await resolveLValue(node.args[0]);
+                  const tmp = entry.value;
+                  entry.value = String(otherLv.get() ?? '');
+                  otherLv.set(tmp);
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return 0;
+                }
+                if (method === 'assign' && entry) {
+                  if (args.length === 2 && typeof args[0] === 'number') {
+                    const cnt = Math.max(0, Math.trunc(args[0]));
+                    const ch = String(args[1] ?? '')[0] || ' ';
+                    entry.value = ch.repeat(cnt);
+                  } else if (args.length >= 3 && typeof args[0] === 'string') {
+                    entry.value = args[0].substr(Math.max(0, Math.trunc(args[1] || 0)), Math.max(0, Math.trunc(args[2] || 0)));
+                  } else {
+                    entry.value = String(args[0] ?? '');
+                  }
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return entry.value;
+                }
+                if (method === 'resize' && entry) {
+                  const n = Math.max(0, Math.trunc(args[0] || 0));
+                  const ch = args.length > 1 ? (String(args[1] ?? '')[0] || ' ') : ' ';
+                  if (n < entry.value.length) entry.value = entry.value.slice(0, n);
+                  else if (n > entry.value.length) entry.value += ch.repeat(n - entry.value.length);
+                  if (rootName) lastMutatedVar = { frameIdx, name: rootName };
+                  return entry.value.length;
+                }
                 if (method === 'append' && entry) {
-                  entry.value += String(args[0] ?? '');
+                  if (args.length === 2 && typeof args[0] === 'number') {
+                    const ch = String(args[1] ?? '')[0] || '';
+                    entry.value += ch.repeat(Math.max(0, Math.trunc(args[0])));
+                  } else if (args.length >= 3 && typeof args[0] === 'string') {
+                    entry.value += args[0].substr(Math.max(0, Math.trunc(args[1] || 0)), Math.max(0, Math.trunc(args[2] || 0)));
+                  } else {
+                    entry.value += String(args[0] ?? '');
+                  }
                   if (rootName) lastMutatedVar = { frameIdx, name: rootName };
                   return entry.value;
                 }
                 if (method === 'insert' && entry) {
                   const p = Math.max(0, Math.min(entry.value.length, Math.trunc(args[0] || 0)));
-                  const ins = String(args[1] ?? '');
+                  let ins = '';
+                  if (args.length >= 3 && typeof args[1] === 'number') {
+                    const ch = String(args[2] ?? '')[0] || '';
+                    ins = ch.repeat(Math.max(0, Math.trunc(args[1])));
+                  } else {
+                    ins = String(args[1] ?? '');
+                  }
                   entry.value = entry.value.slice(0, p) + ins + entry.value.slice(p);
                   if (rootName) lastMutatedVar = { frameIdx, name: rootName };
                   return entry.value;
                 }
                 if (method === 'erase' && entry) {
-                  const p = Math.max(0, Math.min(entry.value.length, Math.trunc(args[0] || 0)));
-                  const len = args.length > 1 ? Math.max(0, Math.trunc(args[1])) : (entry.value.length - p);
-                  entry.value = entry.value.slice(0, p) + entry.value.slice(p + len);
+                  if (args.length === 0) {
+                    entry.value = '';
+                  } else if (args[0] && args[0].__iter) {
+                    const p = Math.max(0, Math.min(entry.value.length, args[0].index));
+                    const endP = (args.length > 1 && args[1] && args[1].__iter) ? args[1].index : (p + 1);
+                    entry.value = entry.value.slice(0, p) + entry.value.slice(Math.max(p, endP));
+                  } else {
+                    const p = Math.max(0, Math.min(entry.value.length, Math.trunc(args[0] || 0)));
+                    const len = args.length > 1 ? Math.max(0, Math.trunc(args[1])) : (entry.value.length - p);
+                    entry.value = entry.value.slice(0, p) + entry.value.slice(p + len);
+                  }
                   if (rootName) lastMutatedVar = { frameIdx, name: rootName };
                   return entry.value;
                 }
                 if (method === 'replace' && entry) {
                   const p = Math.max(0, Math.min(entry.value.length, Math.trunc(args[0] || 0)));
                   const len = Math.max(0, Math.trunc(args[1] || 0));
-                  const rep = String(args[2] ?? '');
+                  let rep = '';
+                  if (args.length >= 4 && typeof args[2] === 'number') {
+                    const ch = String(args[3] ?? '')[0] || '';
+                    rep = ch.repeat(Math.max(0, Math.trunc(args[2])));
+                  } else {
+                    rep = String(args[2] ?? '');
+                  }
                   entry.value = entry.value.slice(0, p) + rep + entry.value.slice(p + len);
                   if (rootName) lastMutatedVar = { frameIdx, name: rootName };
                   return entry.value;

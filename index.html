@@ -1736,10 +1736,34 @@
       }).join('\n');
     }
 
-    function preprocess(source, extraFilesMap = null) {
+    const KNOWN_C_HEADERS = new Set([
+      'stdio.h', 'stdlib.h', 'string.h', 'math.h', 'ctype.h', 'time.h',
+      'limits.h', 'float.h', 'stdbool.h', 'stdint.h', 'stddef.h', 'stdarg.h',
+      'errno.h', 'assert.h', 'inttypes.h', 'signal.h', 'locale.h', 'setjmp.h',
+      'iso646.h', 'wchar.h', 'wctype.h', 'complex.h', 'tgmath.h', 'fenv.h',
+      'unistd.h', 'conio.h', 'strings.h'
+    ]);
+
+    const KNOWN_CPP_HEADERS = new Set([
+      'iostream', 'istream', 'ostream', 'ios', 'iosfwd', 'iomanip', 'fstream',
+      'sstream', 'string', 'string_view', 'vector', 'array', 'deque', 'list',
+      'forward_list', 'set', 'unordered_set', 'map', 'unordered_map', 'stack',
+      'queue', 'algorithm', 'numeric', 'iterator', 'functional', 'utility',
+      'tuple', 'memory', 'cmath', 'cstdio', 'cstdlib', 'cstring', 'cctype',
+      'ctime', 'climits', 'cfloat', 'cstdint', 'cstddef', 'cassert', 'cerrno',
+      'cstdarg', 'cinttypes', 'csignal', 'clocale', 'limits', 'type_traits',
+      'stdexcept', 'exception', 'bitset', 'complex', 'random', 'chrono',
+      'regex', 'optional', 'variant', 'any', 'span', 'format', 'print',
+      'ranges', 'concepts', 'numbers', 'bit', 'charconv', 'filesystem',
+      'thread', 'mutex', 'atomic', 'future', 'bits/stdc++.h'
+    ]);
+
+    function preprocess(source, extraFilesMap = null, meta = null) {
       if (extraFilesMap && extraFilesMap.size > 0) {
         source = resolveLocalIncludes(source, extraFilesMap);
       }
+      const lang = (meta && meta.lang) ? meta.lang : 'cpp';
+      const includedHeaders = (meta && meta.includedHeaders) ? meta.includedHeaders : new Set();
       const macros = new Map([
         ['__STDC_VERSION__', { params: null, body: '201112L' }],
         ['INT_MAX', { params: null, body: '2147483647' }],
@@ -1848,7 +1872,9 @@
       const condStack = []; // each entry: { active, parentActive }
       const isActive = () => condStack.length === 0 || condStack[condStack.length - 1].active;
 
-      for (const rawLine of lines) {
+      for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+        const rawLine = lines[lineIdx];
+        const lineNum = lineIdx + 1;
         const trimmed = rawLine.trim();
         if (trimmed.startsWith('#')) {
           const mIfdef = trimmed.match(/^#\s*ifdef\s+([A-Za-z_]\w*)/);
@@ -1858,6 +1884,7 @@
           const mDefineFn = trimmed.match(/^#\s*define\s+([A-Za-z_]\w*)\(([^)]*)\)\s*(.*)$/);
           const mDefineObj = trimmed.match(/^#\s*define\s+([A-Za-z_]\w*)(?:\s+(.*))?$/);
           const mUndef = trimmed.match(/^#\s*undef\s+([A-Za-z_]\w*)/);
+          const isIncludeDir = /^#\s*include\b/.test(trimmed);
 
           if (mIfdef) {
             const pAct = isActive();
@@ -1871,7 +1898,31 @@
           } else if (mEndif && condStack.length > 0) {
             condStack.pop();
           } else if (isActive()) {
-            if (mDefineFn) {
+            if (isIncludeDir) {
+              const stripped = trimmed.replace(/\/\/.*$/, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+              const mAngle = stripped.match(/^#\s*include\s*<([^>\s][^>]*)>\s*$/);
+              const mQuote = stripped.match(/^#\s*include\s*"([^"\s][^"]*)"\s*$/);
+              if (!mAngle && !mQuote) {
+                throw new InterpreterError('#include expects "FILENAME" or <FILENAME>', lineNum);
+              }
+              const hdr = (mAngle ? mAngle[1] : mQuote[1]).trim();
+              const isLocalFile = Boolean(mQuote && extraFilesMap && extraFilesMap.has(hdr));
+              if (!isLocalFile) {
+                if (lang === 'c') {
+                  if (KNOWN_CPP_HEADERS.has(hdr)) {
+                    throw new InterpreterError(`${hdr}: No such file or directory (C++ header cannot be included in C)`, lineNum);
+                  }
+                  if (!KNOWN_C_HEADERS.has(hdr)) {
+                    throw new InterpreterError(`${hdr}: No such file or directory`, lineNum);
+                  }
+                } else {
+                  if (!KNOWN_C_HEADERS.has(hdr) && !KNOWN_CPP_HEADERS.has(hdr)) {
+                    throw new InterpreterError(`${hdr}: No such file or directory`, lineNum);
+                  }
+                }
+                includedHeaders.add(hdr);
+              }
+            } else if (mDefineFn) {
               const params = mDefineFn[2].split(',').map(p => p.trim()).filter(Boolean);
               macros.set(mDefineFn[1], { params, body: (mDefineFn[3] || '').trim() });
             } else if (mDefineObj) {
@@ -1893,8 +1944,8 @@
       return outLines.join('\n');
     }
 
-    function tokenize(source, extraFilesMap = null) {
-      const processed = preprocess(source, extraFilesMap);
+    function tokenize(source, extraFilesMap = null, meta = null) {
+      const processed = preprocess(source, extraFilesMap, meta);
       const tokens = [];
       let i = 0;
       let line = 1;
@@ -1980,17 +2031,19 @@
 
         if (/[a-zA-Z_]/.test(ch)) {
           let id = '';
+          let stdQualified = false;
           while (i < len && /[a-zA-Z0-9_]/.test(processed[i])) id += processed[i++];
           if (id === 'std' && processed[i] === ':' && processed[i + 1] === ':') {
             i += 2;
             let member = '';
             while (i < len && /[a-zA-Z0-9_]/.test(processed[i])) member += processed[i++];
             id = member;
+            stdQualified = true;
           }
           if (KEYWORDS.has(id)) {
-            tokens.push({ type: 'KEYWORD', value: id, line });
+            tokens.push({ type: 'KEYWORD', value: id, line, stdQualified });
           } else {
-            tokens.push({ type: 'IDENT', value: id, line });
+            tokens.push({ type: 'IDENT', value: id, line, stdQualified });
           }
           continue;
         }
@@ -2640,7 +2693,12 @@
           if (target.base === 'struct' && target.structName) structNames.add(alias);
           return { type: 'TypeAliasDecl', alias, target, line };
         }
-        // Individual using declaration: using Test::value; or using A::B::add;
+        // Individual using declaration: using std::cout; / using std::string; / using Test::value;
+        if (peek().stdQualified && peek().type === 'IDENT') {
+          const memberTok = tokens[pos++];
+          expect('PUNCT', ';', `Missing ';' after 'using std::${memberTok.value}'`);
+          return { type: 'UsingDecl', path: ['std', memberTok.value], member: memberTok.value, line };
+        }
         const path = parseQualifiedPath();
         expect('PUNCT', ';', `Missing ';' after 'using ${path.join('::')}'`);
         return { type: 'UsingDecl', path, member: path[path.length - 1], line };
@@ -3655,6 +3713,323 @@
       return parseProgram();
     }
 
+
+    /**
+     * Strict GCC-like Header & `using namespace std;` Validator
+     * Ensures students include required standard headers and qualify C++ std:: symbols
+     * (via `using namespace std;`, `using std::<name>;`, or `std::<name>`).
+     */
+    function validateHeadersAndStdNamespace(tokens, includedHeaders, lang) {
+      const hasAllStd = lang === 'cpp' && includedHeaders.has('bits/stdc++.h');
+      const hasAnyHeader = (reqList) => {
+        if (hasAllStd) return true;
+        for (const h of reqList) {
+          if (includedHeaders.has(h)) return true;
+        }
+        return false;
+      };
+
+      const BASE_TYPES = new Set([
+        'int', 'float', 'double', 'char', 'bool', 'void', 'long', 'short',
+        'unsigned', 'signed', 'auto', 'size_t', 'ssize_t', 'ptrdiff_t',
+        'int8_t', 'int16_t', 'int32_t', 'int64_t', 'uint8_t', 'uint16_t',
+        'uint32_t', 'uint64_t', 'string', 'FILE', 'time_t', 'clock_t'
+      ]);
+
+      const IOSTREAM_HDRS = ['iostream', 'istream', 'ostream', 'fstream', 'sstream'];
+      const IOMANIP_HDRS = ['iomanip'];
+      const STRING_HDRS = ['string', 'iostream', 'sstream', 'fstream'];
+      const STDIO_HDRS = ['stdio.h', 'cstdio'];
+      const CSTRING_HDRS = ['string.h', 'cstring'];
+      const CMATH_HDRS = ['math.h', 'cmath'];
+      const CCTYPE_HDRS = ['ctype.h', 'cctype'];
+      const CSTDLIB_HDRS = ['stdlib.h', 'cstdlib'];
+      const CTIME_HDRS = ['time.h', 'ctime'];
+
+      const SYMBOL_RULES = {
+        // C++ iostream objects
+        cout: { hdrs: IOSTREAM_HDRS, hint: '<iostream>', kind: 'obj', needsStd: true },
+        cin: { hdrs: IOSTREAM_HDRS, hint: '<iostream>', kind: 'obj', needsStd: true },
+        cerr: { hdrs: IOSTREAM_HDRS, hint: '<iostream>', kind: 'obj', needsStd: true },
+        clog: { hdrs: IOSTREAM_HDRS, hint: '<iostream>', kind: 'obj', needsStd: true },
+        endl: { hdrs: IOSTREAM_HDRS, hint: '<iostream>', kind: 'obj', needsStd: true },
+
+        // C++ stream manipulators (checked only after << or >>)
+        fixed: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        scientific: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        defaultfloat: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        boolalpha: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        noboolalpha: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        hex: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        dec: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        oct: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        left: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        right: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        showpos: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        noshowpos: { hdrs: IOSTREAM_HDRS.concat(IOMANIP_HDRS), hint: '<iostream>', kind: 'manip', needsStd: true },
+        flush: { hdrs: IOSTREAM_HDRS, hint: '<iostream>', kind: 'manip', needsStd: true },
+        ws: { hdrs: IOSTREAM_HDRS, hint: '<iostream>', kind: 'manip', needsStd: true },
+        setprecision: { hdrs: IOMANIP_HDRS, hint: '<iomanip>', kind: 'fn', needsStd: true },
+        setw: { hdrs: IOMANIP_HDRS, hint: '<iomanip>', kind: 'fn', needsStd: true },
+        setfill: { hdrs: IOMANIP_HDRS, hint: '<iomanip>', kind: 'fn', needsStd: true },
+
+        // C++ string & helpers
+        string: { hdrs: STRING_HDRS, hint: '<string>', kind: 'type', needsStd: true },
+        getline: { hdrs: STRING_HDRS, hint: '<string>', kind: 'fn', needsStd: true },
+        to_string: { hdrs: STRING_HDRS, hint: '<string>', kind: 'fn', needsStd: true },
+        stoi: { hdrs: STRING_HDRS, hint: '<string>', kind: 'fn', needsStd: true },
+        stol: { hdrs: STRING_HDRS, hint: '<string>', kind: 'fn', needsStd: true },
+        stoll: { hdrs: STRING_HDRS, hint: '<string>', kind: 'fn', needsStd: true },
+        stof: { hdrs: STRING_HDRS, hint: '<string>', kind: 'fn', needsStd: true },
+        stod: { hdrs: STRING_HDRS, hint: '<string>', kind: 'fn', needsStd: true },
+
+        // C++ STL containers & smart pointers (checked when followed by '<')
+        vector: { hdrs: ['vector'], hint: '<vector>', kind: 'tmpl', needsStd: true },
+        array: { hdrs: ['array'], hint: '<array>', kind: 'tmpl', needsStd: true },
+        deque: { hdrs: ['deque'], hint: '<deque>', kind: 'tmpl', needsStd: true },
+        list: { hdrs: ['list'], hint: '<list>', kind: 'tmpl', needsStd: true },
+        set: { hdrs: ['set'], hint: '<set>', kind: 'tmpl', needsStd: true },
+        multiset: { hdrs: ['set'], hint: '<set>', kind: 'tmpl', needsStd: true },
+        unordered_set: { hdrs: ['unordered_set'], hint: '<unordered_set>', kind: 'tmpl', needsStd: true },
+        map: { hdrs: ['map'], hint: '<map>', kind: 'tmpl', needsStd: true },
+        multimap: { hdrs: ['map'], hint: '<map>', kind: 'tmpl', needsStd: true },
+        unordered_map: { hdrs: ['unordered_map'], hint: '<unordered_map>', kind: 'tmpl', needsStd: true },
+        stack: { hdrs: ['stack'], hint: '<stack>', kind: 'tmpl', needsStd: true },
+        queue: { hdrs: ['queue'], hint: '<queue>', kind: 'tmpl', needsStd: true },
+        priority_queue: { hdrs: ['queue'], hint: '<queue>', kind: 'tmpl', needsStd: true },
+        pair: { hdrs: ['utility', 'map', 'unordered_map', 'algorithm'], hint: '<utility>', kind: 'tmpl', needsStd: true },
+        make_pair: { hdrs: ['utility', 'map', 'unordered_map', 'algorithm'], hint: '<utility>', kind: 'fn', needsStd: true },
+        unique_ptr: { hdrs: ['memory'], hint: '<memory>', kind: 'tmpl', needsStd: true },
+        shared_ptr: { hdrs: ['memory'], hint: '<memory>', kind: 'tmpl', needsStd: true },
+        make_unique: { hdrs: ['memory'], hint: '<memory>', kind: 'tmpl', needsStd: true },
+        make_shared: { hdrs: ['memory'], hint: '<memory>', kind: 'tmpl', needsStd: true },
+        ifstream: { hdrs: ['fstream'], hint: '<fstream>', kind: 'type', needsStd: true },
+        ofstream: { hdrs: ['fstream'], hint: '<fstream>', kind: 'type', needsStd: true },
+        fstream: { hdrs: ['fstream'], hint: '<fstream>', kind: 'type', needsStd: true },
+        stringstream: { hdrs: ['sstream'], hint: '<sstream>', kind: 'type', needsStd: true },
+        istringstream: { hdrs: ['sstream'], hint: '<sstream>', kind: 'type', needsStd: true },
+        ostringstream: { hdrs: ['sstream'], hint: '<sstream>', kind: 'type', needsStd: true },
+
+        // C++ algorithms & numeric
+        sort: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        stable_sort: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        reverse: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        min_element: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        max_element: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        binary_search: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        lower_bound: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        upper_bound: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        next_permutation: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        prev_permutation: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        is_sorted: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        clamp: { hdrs: ['algorithm'], hint: '<algorithm>', kind: 'fn', needsStd: true },
+        accumulate: { hdrs: ['numeric'], hint: '<numeric>', kind: 'fn', needsStd: true },
+        iota: { hdrs: ['numeric'], hint: '<numeric>', kind: 'fn', needsStd: true },
+        gcd: { hdrs: ['numeric'], hint: '<numeric>', kind: 'fn', needsStd: true },
+        lcm: { hdrs: ['numeric'], hint: '<numeric>', kind: 'fn', needsStd: true },
+
+        // C stdio
+        printf: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        scanf: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fprintf: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fscanf: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        sprintf: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        snprintf: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        sscanf: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        puts: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fputs: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fgets: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        gets: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        getchar: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        putchar: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fgetc: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fputc: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fopen: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fclose: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        feof: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        rewind: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        fflush: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        perror: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'fn', needsStd: false },
+        FILE: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'type', needsStd: false },
+        stdin: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'obj', needsStd: false },
+        stdout: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'obj', needsStd: false },
+        stderr: { hdrs: STDIO_HDRS, hint: lang === 'c' ? '<stdio.h>' : '<cstdio>', kind: 'obj', needsStd: false },
+
+        // C string
+        strlen: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strcpy: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strncpy: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strcat: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strncat: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strcmp: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strncmp: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strchr: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strrchr: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strstr: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        strtok: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        memcpy: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        memmove: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        memset: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+        memcmp: { hdrs: CSTRING_HDRS, hint: lang === 'c' ? '<string.h>' : '<cstring>', kind: 'fn', needsStd: false },
+
+        // C math
+        sqrt: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        pow: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        fabs: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        floor: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        ceil: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        round: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        trunc: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        fmod: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        sin: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        cos: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        tan: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        asin: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        acos: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        atan: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        atan2: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        exp: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        log: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        log10: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        log2: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        cbrt: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+        hypot: { hdrs: CMATH_HDRS, hint: lang === 'c' ? '<math.h>' : '<cmath>', kind: 'fn', needsStd: false },
+
+        // C ctype
+        isalpha: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        isdigit: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        isalnum: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        isspace: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        isupper: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        islower: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        ispunct: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        isxdigit: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        isprint: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        toupper: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+        tolower: { hdrs: CCTYPE_HDRS, hint: lang === 'c' ? '<ctype.h>' : '<cctype>', kind: 'fn', needsStd: false },
+
+        // C stdlib
+        malloc: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        calloc: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        realloc: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        free: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        rand: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        srand: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        atoi: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        atof: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        atol: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        exit: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+        qsort: { hdrs: CSTDLIB_HDRS, hint: lang === 'c' ? '<stdlib.h>' : '<cstdlib>', kind: 'fn', needsStd: false },
+
+        // C time
+        time_t: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'type', needsStd: false },
+        clock_t: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'type', needsStd: false },
+        time: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false },
+        clock: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false },
+        difftime: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false },
+        localtime: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false },
+        gmtime: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false },
+        mktime: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false },
+        ctime: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false },
+        asctime: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false },
+        strftime: { hdrs: CTIME_HDRS, hint: lang === 'c' ? '<time.h>' : '<ctime>', kind: 'fn', needsStd: false }
+      };
+
+      // Collect user-defined function names (e.g. `int sort(...)`) so they aren't flagged as stdlib calls
+      const userDefinedFns = new Set();
+      for (let i = 1; i < tokens.length - 1; i++) {
+        const prev = tokens[i - 1];
+        const cur = tokens[i];
+        const next = tokens[i + 1];
+        if ((BASE_TYPES.has(prev.value) || prev.value === '*' || prev.value === '&') &&
+            cur.type === 'IDENT' && next.type === 'PUNCT' && next.value === '(') {
+          userDefinedFns.add(cur.value);
+        }
+      }
+
+      // Track block-scoped `using namespace std;` and `using std::<sym>;`
+      const scopeStack = [{ usingStdAll: false, usingStdSyms: new Set() }];
+      const isStdVisible = (sym) => {
+        for (let s = scopeStack.length - 1; s >= 0; s--) {
+          if (scopeStack[s].usingStdAll || scopeStack[s].usingStdSyms.has(sym)) return true;
+        }
+        return false;
+      };
+
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        const prev = i > 0 ? tokens[i - 1] : null;
+        const next = i + 1 < tokens.length ? tokens[i + 1] : null;
+
+        if (tok.type === 'PUNCT' && tok.value === '{') {
+          scopeStack.push({ usingStdAll: false, usingStdSyms: new Set() });
+          continue;
+        }
+        if (tok.type === 'PUNCT' && tok.value === '}') {
+          if (scopeStack.length > 1) scopeStack.pop();
+          continue;
+        }
+
+        // Detect `using namespace std;` or `using std::<sym>;`
+        if (tok.type === 'KEYWORD' && tok.value === 'using') {
+          if (next && next.type === 'KEYWORD' && next.value === 'namespace') {
+            const nsTok = tokens[i + 2];
+            if (nsTok && nsTok.type === 'IDENT' && nsTok.value === 'std') {
+              if (lang === 'c') {
+                throw new InterpreterError("'using namespace std;' is C++ syntax (switch to C++ mode)", tok.line);
+              }
+              scopeStack[scopeStack.length - 1].usingStdAll = true;
+              i += 2;
+              continue;
+            }
+          } else if (next && next.stdQualified && next.type === 'IDENT') {
+            if (lang === 'c') {
+              throw new InterpreterError("'using std::...' is C++ syntax (switch to C++ mode)", tok.line);
+            }
+            scopeStack[scopeStack.length - 1].usingStdSyms.add(next.value);
+            i += 1;
+            continue;
+          }
+        }
+
+        // Skip member access (obj.member or ptr->member) or non-std namespace qualification (MyNs::sym)
+        if (prev && (prev.value === '.' || prev.value === '->' || prev.value === '::')) continue;
+
+        const rule = SYMBOL_RULES[tok.value];
+        if (!rule) continue;
+
+        // Filter by syntactic role so local variables never false-positive
+        if (rule.kind === 'fn') {
+          if (!next || next.type !== 'PUNCT' || next.value !== '(') continue;
+          if (prev && BASE_TYPES.has(prev.value)) continue;
+          if (!tok.stdQualified && userDefinedFns.has(tok.value)) continue;
+        } else if (rule.kind === 'tmpl') {
+          if (!next || next.value !== '<') continue;
+        } else if (rule.kind === 'manip') {
+          if (!prev || (prev.value !== '<<' && prev.value !== '>>')) continue;
+        } else if (rule.kind === 'type') {
+          if (prev && BASE_TYPES.has(prev.value)) continue;
+        } else if (rule.kind === 'obj') {
+          if (prev && (BASE_TYPES.has(prev.value) || prev.value === '*' || prev.value === '&')) continue;
+        }
+
+        // In C mode, C++-only symbols are undeclared
+        if (lang === 'c' && rule.needsStd) {
+          throw new InterpreterError(`'${tok.value}' is a C++ feature (switch to C++ mode and #include ${rule.hint})`, tok.line);
+        }
+
+        // 1. Check required header
+        if (!hasAnyHeader(rule.hdrs)) {
+          throw new InterpreterError(`'${tok.value}' was not declared in this scope — missing #include ${rule.hint}`, tok.line);
+        }
+
+        // 2. In C++ mode, check `std::` / `using namespace std;` for std-namespace symbols
+        if (lang === 'cpp' && rule.needsStd && !tok.stdQualified && !isStdVisible(tok.value)) {
+          throw new InterpreterError(`'${tok.value}' was not declared in this scope; did you mean 'std::${tok.value}' or 'using namespace std;'?`, tok.line);
+        }
+      }
+    }
+
     async function executeProgram(source, stdinText, hooks = null) {
       const MAX_STEPS = 2500;
       const steps = [];
@@ -3712,7 +4087,10 @@
       }
 
       const extraFilesMap = hooks && hooks.extraFiles ? hooks.extraFiles : null;
-      const tokens = tokenize(source, extraFilesMap);
+      const activeLang = (hooks && hooks.lang) ? hooks.lang : (typeof state !== 'undefined' && state && state.lang ? state.lang : 'cpp');
+      const prepMeta = { lang: activeLang, includedHeaders: new Set() };
+      const tokens = tokenize(source, extraFilesMap, prepMeta);
+      validateHeadersAndStdNamespace(tokens, prepMeta.includedHeaders, activeLang);
       const ast = parse(tokens);
       function createNamespaceEnv(name, parent = null) {
         return {
@@ -6778,7 +7156,7 @@
             if (node.name === 'stdin' || node.name === 'stdout' || node.name === 'stderr') {
               return { __stream: node.name, __file: true, isStdin: node.name === 'stdin', isStdout: node.name !== 'stdin', name: node.name, closed: false };
             }
-            if (node.name === 'fixed' || node.name === 'scientific' || node.name === 'defaultfloat' || node.name === 'boolalpha' || node.name === 'noboolalpha' || node.name === 'left' || node.name === 'right' || node.name === 'hex' || node.name === 'dec' || node.name === 'oct' || node.name === 'showpos' || node.name === 'noshowpos' || node.name === 'flush' || node.name === 'ws') {
+            if ((node.name === 'fixed' || node.name === 'scientific' || node.name === 'defaultfloat' || node.name === 'boolalpha' || node.name === 'noboolalpha' || node.name === 'left' || node.name === 'right' || node.name === 'hex' || node.name === 'dec' || node.name === 'oct' || node.name === 'showpos' || node.name === 'noshowpos' || node.name === 'flush' || node.name === 'ws') && !lookupVar(node.name)) {
               return { __manip: node.name };
             }
             if (node.name === 'npos') return -1;

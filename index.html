@@ -8049,8 +8049,31 @@
                 if (method === 'find') return targetVal.indexOf(String(args[0] ?? ''), args.length > 1 ? Math.trunc(args[1]) : 0);
                 if (method === 'rfind') return args.length > 1 ? targetVal.lastIndexOf(String(args[0] ?? ''), Math.trunc(args[1])) : targetVal.lastIndexOf(String(args[0] ?? ''));
                 if (method === 'compare') {
-                  const other = String(args[0] ?? '');
-                  return targetVal === other ? 0 : (targetVal < other ? -1 : 1);
+                  let lhs = targetVal;
+                  let rhs = '';
+                  if (args.length === 1) {
+                    rhs = String(args[0] ?? '');
+                  } else if (args.length >= 3) {
+                    const pos1 = Math.max(0, Math.trunc(Number(args[0]) || 0));
+                    const len1 = Math.max(0, Math.trunc(Number(args[1]) || 0));
+                    lhs = targetVal.substr(pos1, len1);
+                    const s2 = String(args[2] ?? '');
+                    if (args.length >= 5) {
+                      const pos2 = Math.max(0, Math.trunc(Number(args[3]) || 0));
+                      const len2 = Math.max(0, Math.trunc(Number(args[4]) || 0));
+                      rhs = s2.substr(pos2, len2);
+                    } else {
+                      rhs = s2;
+                    }
+                  } else {
+                    rhs = String(args[0] ?? '');
+                  }
+                  const minLen = Math.min(lhs.length, rhs.length);
+                  for (let k = 0; k < minLen; k++) {
+                    const diff = lhs.charCodeAt(k) - rhs.charCodeAt(k);
+                    if (diff !== 0) return diff;
+                  }
+                  return lhs.length - rhs.length;
                 }
                 if (method === 'starts_with') return targetVal.startsWith(String(args[0] ?? ''));
                 if (method === 'ends_with') return targetVal.endsWith(String(args[0] ?? ''));
